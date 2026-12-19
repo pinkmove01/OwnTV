@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -256,12 +257,13 @@ internal fun GuideRuler(
 }
 
 /**
- * A channel's label column: the playlist's 7 px dot, the number (38 wide, 17/700 dim), the
+ * A channel's label column: the playlist's 7 px dot, the number (17/700 dim, as wide as the longest in
+ * the list; left out with Settings → "Channel numbers" off), the
  * logo on a 58×40 plate, the name 17/700, and the Rewind mark when the channel has catch-up (as in
  * the channel lists). The row the focus is in has its number, name and mark in accent.
  */
 @Composable
-internal fun GuideChannelLabel(channel: ChannelEntity, name: String, dot: Color?, selected: Boolean, numberWidth: Dp, modifier: Modifier = Modifier) {
+internal fun GuideChannelLabel(channel: ChannelEntity, name: String, dot: Color?, selected: Boolean, numberWidth: Dp, showNumber: Boolean, modifier: Modifier = Modifier) {
     val a = stageAccent
     Row(
         modifier.padding(start = 8.mpx),
@@ -269,7 +271,7 @@ internal fun GuideChannelLabel(channel: ChannelEntity, name: String, dot: Color?
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(7.mpx).background(dot ?: Color.Transparent, RoundedCornerShape(50)))
-        Text(
+        if (showNumber) Text(
             channel.number?.toString().orEmpty(),
             style = stageText(17, 700).copy(fontFeatureSettings = Tabular), color = if (selected) a.accent else StageColors.Dim,
             // Always whole: the column fits the longest number in the list; only the name is cut.
@@ -399,12 +401,12 @@ internal fun guideProgrammeActions(
 
 /**
  * ☰ Programme options, 560 wide at the right: "Wish" + "20:05 – 21:40 · 259 Sky Cinema Family";
- * NEW Remind me (5 min before) · WATCH Watch channel, Watch from start ("after 20:05" until it starts),
+ * DETAILS Program details (focused first) · NEW Remind me (5 min before) · WATCH Watch channel, Watch from start ("after 20:05" until it starts),
  * Play catch-up in… (Ask) · RECORD Record, Record every showing, Record from catch-up · CHANNEL
  * favourite, Pick EPG manually, EPG time offset (Global). Also Live TV's ▶ Schedule → OK menu.
  */
 @Composable
-internal fun GuideProgrammeMenu(title: String, subtitle: String, actions: GuideProgrammeActions, leadMinutes: Int, onDismiss: () -> Unit) {
+internal fun GuideProgrammeMenu(title: String, subtitle: String, actions: GuideProgrammeActions, leadMinutes: Int, onDetails: () -> Unit, onDismiss: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val formatTime = rememberSystemTimeFormatter()
@@ -419,6 +421,12 @@ internal fun GuideProgrammeMenu(title: String, subtitle: String, actions: GuideP
     )
     GuideMenuHost(x = 1150f, top = 64.mpx, width = 560.mpx, onDismiss = onDismiss) {
         StageMenuHeader(title = title, subtitle = subtitle)
+        StageGroupLabel(stringResource(R.string.content_menu_group_details).uppercase(locale))
+        StageMenuItem(
+            text = stringResource(R.string.content_programme_details), icon = OwnTVIcon.INFO,
+            onClick = { onDismiss(); onDetails() },
+            modifier = Modifier.focusRequester(focus),
+        )
         StageGroupLabel(stringResource(R.string.content_menu_group_new).uppercase(locale))
         StageMenuItem(
             text = stringResource(if (actions.reminderSet) R.string.content_reminder_set else R.string.content_remind_me),
@@ -427,13 +435,11 @@ internal fun GuideProgrammeMenu(title: String, subtitle: String, actions: GuideP
             checked = actions.reminderSet,
             enabled = actions.onReminder != null,
             onClick = { actions.onReminder?.invoke(); onDismiss() },
-            modifier = if (actions.onReminder != null) Modifier.focusRequester(focus) else Modifier,
         )
         StageGroupLabel(stringResource(R.string.content_menu_group_watch).uppercase(locale))
         StageMenuItem(
             text = stringResource(R.string.content_epg_watch_channel), icon = OwnTVIcon.LIVE_TV,
             onClick = { onDismiss(); actions.onWatchChannel() },
-            modifier = if (actions.onReminder == null) Modifier.focusRequester(focus) else Modifier,
         )
         StageMenuItem(
             text = stringResource(R.string.content_epg_watch_start), icon = OwnTVIcon.REWIND,
@@ -558,6 +564,7 @@ internal fun GuideChannelMenu(
     channel: ChannelEntity,
     isFavorite: Boolean,
     epgOffsetValue: String,
+    showNumber: Boolean,
     onWatch: () -> Unit,
     onFavorite: () -> Unit,
     onAutoMatch: () -> Unit,
@@ -570,7 +577,7 @@ internal fun GuideChannelMenu(
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
     GuideMenuHost(x = 1150f, top = 64.mpx, width = 560.mpx, onDismiss = onDismiss) {
         StageMenuHeader(
-            title = listOfNotNull(channel.number?.toString(), tv.own.owntv.core.live.ProviderTags.parse(channel.name).name).joinToString(" · "),
+            title = listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), tv.own.owntv.core.live.ProviderTags.parse(channel.name).name).joinToString(" · "),
             subtitle = stringResource(R.string.content_epg_no_programme),
         )
         StageGroupLabel(stringResource(R.string.content_menu_group_watch).uppercase(locale))
@@ -684,7 +691,7 @@ internal fun GuideReviewPopup(
     val bulkFocus = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var focusedRow by remember { mutableStateOf(0) }
+    var focusedRow by remember { mutableIntStateOf(0) }
     var listFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { acceptFocus(0).requestFocus() } }
     OwnTVPopup(onDismissRequest = onDone, stageLayout = true) {

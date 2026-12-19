@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -50,6 +51,7 @@ import tv.own.owntv.core.metadata.MetadataImages
 import tv.own.owntv.core.metadata.MetadataRepository
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.categorylock.sealedCategoryKeys
+import tv.own.owntv.core.sync.LibraryLoading
 import tv.own.owntv.player.HeroPreviewEngine
 
 @Immutable
@@ -144,6 +146,7 @@ class HomeViewModel(
     private val favoriteDao: tv.own.owntv.core.database.dao.FavoriteDao,
     private val userDataWriter: tv.own.owntv.core.backup.UserDataWriter,
     private val customize: CustomizationStore,
+    private val libraryLoading: LibraryLoading,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -189,6 +192,29 @@ class HomeViewModel(
         // the rows may show. drop(1): the shell asks for the first load.
         viewModelScope.launch {
             customize.sealedCategoryKeys(settings.activeProfileId).drop(1).collect { reloadRequests.emit(null) }
+        }
+        // A film or show gaining or losing a resume point — one watched on another device and brought
+        // over by a local sync above all — changes Continue Watching while Home may be on screen. Keyed
+        // on which titles have one, not on positions: playback saves a position every few seconds. A
+        // profile switch is not news here (the shell asks for that load), so only a change within one
+        // profile reloads.
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            var lastProfile: Long? = null
+            settings.activeProfileId
+                .flatMapLatest { pid ->
+                    if (pid < 0) flowOf(null)
+                    else combine(
+                        progressDao.observeMovieProgress(pid).map { rows -> rows.mapTo(HashSet()) { it.itemId } },
+                        progressDao.observeLatestEpisodeProgressPerSeries(pid).map { rows -> rows.mapTo(HashSet()) { it.seriesId } },
+                    ) { films, shows -> Triple(pid, films, shows) }
+                }
+                .distinctUntilChanged()
+                .collect { titles ->
+                    val pid = titles?.first
+                    if (pid != null && pid == lastProfile) reloadRequests.emit(pid)
+                    lastProfile = pid
+                }
         }
     }
 
@@ -263,6 +289,10 @@ class HomeViewModel(
         _uiState.value = _uiState.value.copy(activeTrendingIndex = index)
         resolveTrendingExtras(items[index])
     }
+
+    /** Titles stored so far while one of this profile's playlists still loads after setup; 0 once none does. */
+    val libraryLoadingTitles: StateFlow<Int> = libraryLoading.titles
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** Favourite ids per type, for the hero's ♥ (the same favourites Movies and Series show). */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

@@ -15,13 +15,12 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.sports.FollowedTeam
 import tv.own.owntv.core.sports.RebuildState
 import tv.own.owntv.core.sports.SportsActivityTracker
-import tv.own.owntv.core.sports.SportsCatalog
 import tv.own.owntv.core.sports.SportsConfig
 import tv.own.owntv.core.sports.SportsMemory
 import tv.own.owntv.core.sports.SportsRepository
 import tv.own.owntv.core.sports.SportsSource
 import tv.own.owntv.core.sports.SportsSuggestion
-import tv.own.owntv.core.sports.model.Team
+import tv.own.owntv.core.sports.SportsTeamSearch
 import java.util.Locale
 
 /**
@@ -33,6 +32,7 @@ class SportsSettingsViewModel(
     private val settings: SettingsRepository,
     private val source: SportsSource,
     private val repository: SportsRepository,
+    private val calendar: tv.own.owntv.core.sports.SportsCalendar,
     activity: SportsActivityTracker,
     sourceDao: SourceDao,
 ) : ViewModel() {
@@ -53,7 +53,11 @@ class SportsSettingsViewModel(
     val rebuilding: StateFlow<Boolean> = activity.rebuild.map { it is RebuildState.Running }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    fun rebuild() = repository.rebuild()
+    /** Refresh sports data now: the board built again, and the saved current and future calendar months marked out of date. */
+    fun rebuild() {
+        repository.rebuild()
+        calendar.markStale()
+    }
 
     /** The app's language, which ranks first until the user picks commentary languages. */
     val appLanguage: String get() = Locale.getDefault().language
@@ -87,19 +91,8 @@ class SportsSettingsViewModel(
 
     fun suggestions(c: SportsConfig): List<SportsSuggestion> = SportsMemory.suggestions(c, c.followedLeagues())
 
-    /** Teams of the followed leagues, fetched once per page visit, for the My teams search. */
-    private var teamIndex: List<Pair<FollowedTeam, String>>? = null
+    /** The My teams search; its team lists are fetched once per page visit. */
+    private val teamSearch = SportsTeamSearch(source)
 
-    suspend fun searchTeams(query: String): List<FollowedTeam> {
-        if (query.trim().length < 2) return emptyList()
-        val index = teamIndex ?: buildList {
-            for (key in config.value.followedLeagues()) {
-                val league = SportsCatalog.league(key) ?: continue
-                val teams: List<Team> = runCatching { source.teams(league) }.getOrDefault(emptyList())
-                teams.forEach { t -> add(FollowedTeam(league.sport, t.id, t.name, t.abbreviation) to t.name) }
-            }
-        }.distinctBy { it.first.key }.also { teamIndex = it }
-        val q = query.trim().lowercase()
-        return index.filter { (_, name) -> name.lowercase().contains(q) }.map { it.first }.take(30)
-    }
+    suspend fun searchTeams(query: String): List<FollowedTeam> = teamSearch.search(config.value, query)
 }

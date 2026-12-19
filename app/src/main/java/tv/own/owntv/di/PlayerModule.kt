@@ -33,6 +33,9 @@ val playerModule = module {
             heroPreview = get(),
         )
     }
+    // Whether the app can be seen and heard: the activity started and the television still connected.
+    // MainActivity feeds it and frees / restores the engines on its changes.
+    single { tv.own.owntv.core.player.PlaybackVisibilityWatch(androidContext()) }
     // A screen of another app that OwnTV opens itself: no picture-in-picture, the same stop as Home.
     single {
         val engines = get<tv.own.owntv.player.PlaybackEngines>()
@@ -50,4 +53,7 @@ val playerModule = module {
     // Bridges the playing item to the OpenSubtitles search. Bound here rather than with the rest of
     // the subtitle stack because it takes the player; it follows the engine to :player-core.
     single { tv.own.owntv.core.subtitles.SubtitleController(get(), get(), get(), get()) }
+    // Skip intro & credits: reads the playing title from the subtitle context above (player, subtitles,
+    // TheIntroDB repository, settings).
+    single { tv.own.owntv.player.SkipSegmentController(get(), get(), get(), get()) }
 }

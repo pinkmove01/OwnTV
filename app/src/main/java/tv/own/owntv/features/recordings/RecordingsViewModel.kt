@@ -18,10 +18,12 @@ import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.ItemCategory
 import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.entity.RecordingEntity
+import tv.own.owntv.core.database.entity.RecordingRuleEntity
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.core.player.ExternalPlayerLauncher
 import tv.own.owntv.core.recording.RecordingManager
+import tv.own.owntv.core.recording.SeriesRecording
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.storage.missingFiles
 import tv.own.owntv.core.categorylock.PlayingFileCategory
@@ -63,6 +65,23 @@ class RecordingsViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** The programmes set to record every showing, kept out of view like recordings while their channel is locked. */
+    val seriesRules: StateFlow<List<SeriesRecording>> = settings.activeProfileId
+        .flatMapLatest { pid ->
+            if (pid < 0) flowOf(emptyList())
+            else recordings.observeSeriesRecordings(pid).withoutSealed(
+                customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategoryIds }.distinctUntilChanged(),
+                customize.anyLockSealed(pid),
+                ::channelCategory,
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Stops recording every showing, and cancels the showings it had scheduled; what was recorded stays. */
+    fun stopSeries(rule: RecordingRuleEntity) {
+        viewModelScope.launch { recordings.removeSeriesRule(rule) }
+    }
+
     /**
      * False when Android will not let the app set exact alarms, so the screen can say that a
      * recording may begin a few minutes late. Read once: revoking the permission stops the app, so
@@ -70,7 +89,7 @@ class RecordingsViewModel(
      */
     /** Paths of finished recordings whose file is gone (drive formatted, swapped or unplugged). */
     val missingFiles: StateFlow<Set<String>> = rows
-        .map { list -> list.filter { it.status == RecordingStatus.COMPLETED }.map { it.filePath } }
+        .map { list -> list.filter { it.status == RecordingStatus.COMPLETED }.map { it.filePath }.filterNot { tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) } }
         .missingFiles(appContext)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
@@ -100,7 +119,7 @@ class RecordingsViewModel(
             val category = channelCategory(recording.channelId)
             if (customize.sealsItem(settings.activeProfileId.first(), category)) return@launch
             val categoryId = (category as? ItemCategory.Found)?.id
-            if (settings.externalPlayerFor(MediaType.LIVE).first()) {
+            if (!tv.own.owntv.core.download.RemoteFileRelay.isRemote(path) && settings.externalPlayerFor(MediaType.LIVE).first()) {
                 externalPlayerLauncher.launch(path, recording.title)
                 return@launch
             }

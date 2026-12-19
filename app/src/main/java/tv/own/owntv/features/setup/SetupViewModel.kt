@@ -61,6 +61,9 @@ class SetupViewModel(
     val state: StateFlow<SourceImporter.ImportState> = importer.state
     val progress = importer.progress
 
+    fun startJellyfin(name: String, connection: tv.own.owntv.core.jellyfin.JellyfinClient.Connection) =
+        runImport { importer.jellyfin(connection, name) }
+
     // Semi-auto EPG: after the first playlist imports, offer a one-tap guide sync (with a live count) if it
     // has a guide feed.
     private var pendingEpgSource: SourceEntity? = null
@@ -113,9 +116,10 @@ class SetupViewModel(
         movies: SyncScopeChoice = SyncScopeChoice.Now,
         series: SyncScopeChoice = SyncScopeChoice.Now,
         preferHls: Boolean = false,
+        catchupPreferHls: Boolean = false,
         httpReferer: String = "",
     ) = runImport {
-        importer.xtream(name, server, username, password, userAgent, epgUrl, autoRefresh, live, movies, series, preferHls, httpReferer = httpReferer)
+        importer.xtream(name, server, username, password, userAgent, epgUrl, autoRefresh, live, movies, series, preferHls, catchupPreferHls, httpReferer = httpReferer)
     }
 
     fun startStalker(
@@ -141,8 +145,8 @@ class SetupViewModel(
         )
     }
 
-    fun startM3u(name: String, url: String, userAgent: String = "", epgUrl: String = "", autoRefresh: PlaylistRefresh = PlaylistRefresh.OFF, httpReferer: String = "") =
-        runImport { importer.m3u(name, url, userAgent, epgUrl, autoRefresh, httpReferer = httpReferer) }
+    fun startM3u(name: String, url: String, userAgent: String = "", epgUrl: String = "", autoRefresh: PlaylistRefresh = PlaylistRefresh.OFF, httpReferer: String = "", catchupPreferHls: Boolean = false) =
+        runImport { importer.m3u(name, url, userAgent, epgUrl, autoRefresh, httpReferer = httpReferer, catchupPreferHls = catchupPreferHls) }
 
     /**
      * Runs one import in the activity-scoped [viewModelScope] so "Run in background" can walk away
@@ -163,7 +167,7 @@ class SetupViewModel(
         job.invokeOnCompletion { if (importJob == job) importJob = null }
     }
 
-    /** Playlists belonging to unlocked (no-PIN) profiles that aren't already on the new profile. */
+    /** Other profiles' playlists not yet on the new profile, minus every one a protected profile uses. */
     suspend fun availableExistingSources(): List<SourceEntity> = importer.availableExistingSources()
 
     /** Link the chosen existing sources to the new profile, then re-sync each one. */

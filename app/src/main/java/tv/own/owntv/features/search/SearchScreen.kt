@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,10 +44,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -161,10 +159,17 @@ fun SearchScreen(
     liveVm: LiveViewModel,
     /** False while the fullscreen or mini player owns the picture. */
     previewEnabled: Boolean,
+    modifier: Modifier = Modifier,
     vm: SearchViewModel = koinViewModel(),
     returnToHomeOnBack: Boolean = false,
     onReturnToHome: () -> Unit = {},
-    modifier: Modifier = Modifier,
+    /**
+     * Take focus on opening: the field, or the row a "Go to" left from. False when picked on the rail,
+     * which keeps focus like every other section; Right then enters through [onEntryHook].
+     */
+    focusOnOpen: Boolean = true,
+    /** Hands the shell Search's way in from the rail: the field. Null on leaving. */
+    onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
@@ -179,12 +184,12 @@ fun SearchScreen(
     val nowPlaying by liveVm.nowPlaying.collectAsStateWithLifecycle()
     val nowNext by liveVm.nowNext.collectAsStateWithLifecycle()
     val livePreviewSetting by liveVm.livePreviewEnabled.collectAsStateWithLifecycle()
+    val showChannelNumbers by liveVm.showChannelNumbers.collectAsStateWithLifecycle()
     val singleSessionBlocked by liveVm.previewBlockedSingleSession.collectAsStateWithLifecycle()
 
     val fieldFocus = remember { FocusRequester() }
     val filterFocus = remember { SearchKind.entries.associateWith { FocusRequester() } }
     val jumpFocus = remember { FocusRequester() }
-    val scheduleFocus = remember { FocusRequester() }
     val rowFocus = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String) = rowFocus.getOrPut(key) { FocusRequester() }
 
@@ -204,8 +209,7 @@ fun SearchScreen(
     // The preview plays only while the user is on a channel row (or its schedule), never just because
     // a channel is the first result under the field.
     var listHasFocus by remember { mutableStateOf(false) }
-    var scheduleHasFocus by remember { mutableStateOf(false) }
-    val activeChannel = active?.channel()?.takeIf { showingResults && (listHasFocus || scheduleHasFocus) }
+    val activeChannel = active?.channel()?.takeIf { showingResults && listHasFocus }
     val previewOn = previewEnabled && livePreviewSetting
 
     // A channel shows Live TV's preview: the same guide lookup, and the same 700 ms settle before playing.
@@ -236,8 +240,13 @@ fun SearchScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    DisposableEffect(onEntryHook) {
+        onEntryHook?.invoke { runCatching { fieldFocus.requestFocus() }.getOrDefault(false) }
+        onDispose { onEntryHook?.invoke(null) }
+    }
     // Back from a "Go to" lands on the row it left from; otherwise the field.
     LaunchedEffect(Unit) {
+        if (!focusOnOpen) return@LaunchedEffect
         val back = vm.lastFocusKey
         if (back != null) {
             repeat(30) {
@@ -388,21 +397,14 @@ fun SearchScreen(
                             val name = ProviderTags.parse(ch.name)
                             val line = listOfNotNull(
                                 e.row.categoryName?.takeIf { it.isNotBlank() }?.let { ProviderTags.parse(it).name },
-                                ch.number?.toString(),
+                                ch.number?.takeIf { showChannelNumbers }?.toString(),
                                 nowPlaying[ch.id],
                             ).joinToString(sep)
                             SearchRow(
                                 title = name.name, line = AnnotatedString(line), tags = name.tags, mark = marks[ch.sourceId],
                                 onClick = { goTo(e) },
                                 leading = { LivePlate(ch.displayLogoUrl, 76.mpx, 54.mpx) },
-                                modifier = rowModifier.onPreviewKeyEvent { k ->
-                                    // ▶ reaches the schedule under the preview, as on Live TV.
-                                    if (k.type == KeyEventType.KeyDown && k.key == Key.DirectionRight && nowNext?.next != null) {
-                                        runCatching { scheduleFocus.requestFocus() }.getOrDefault(false)
-                                    } else {
-                                        false
-                                    }
-                                },
+                                modifier = rowModifier,
                             )
                         }
                         is Entry.Programme -> {
@@ -451,11 +453,8 @@ fun SearchScreen(
                     previewEngine = liveVm.previewEngine,
                     showVideo = previewOn,
                     singleSessionBlocked = singleSessionBlocked,
-                    scheduleFocus = scheduleFocus,
-                    // Search only shows: a programme picked here goes to the channel, where its menu lives.
-                    onOpenProgramme = { goTo(active) },
-                    onBackToList = { runCatching { requesterFor(active.key).requestFocus() } },
-                    modifier = panelModifier.onFocusChanged { scheduleHasFocus = it.hasFocus },
+                    showNumber = showChannelNumbers,
+                    modifier = panelModifier,
                 )
                 active is Entry.Movie -> PosterPanel(
                     movieTitleInfo(active.movie, focusedMeta?.takeIf { it.first == active.key }?.second, metadataMode.tmdbWins),
@@ -484,7 +483,6 @@ fun SearchScreen(
                         },
                     ),
                 )
-                if (active?.channel() != null) add("▶" to stringResource(R.string.content_key_schedule))
             }
             if (showingResults) {
                 add("▲" to stringResource(R.string.common_search))

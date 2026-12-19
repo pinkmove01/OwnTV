@@ -106,6 +106,7 @@ private fun PinDialogBody(title: String, onSubmit: (String) -> Unit, onDismiss: 
  * A picture of the user's own: on an existing profile [onPickPicture] / [onClearPicture] apply it at
  * once, as the phone does, and [customPath] is the one it has now. A new profile has no id to store
  * one under yet, so the dialog holds the chosen file and hands it to [onConfirm] with the rest.
+
  */
 @Composable
 internal fun ProfileEditorDialog(
@@ -136,7 +137,9 @@ internal fun ProfileEditorDialog(
             tv.own.owntv.ui.stage.StagePopupButton(stringResource(R.string.common_cancel), onClick = onDismiss, primary = false)
             tv.own.owntv.ui.stage.StagePopupButton(
                 stringResource(if (initial == null) R.string.profiles_create else R.string.profiles_save),
-                onClick = { onConfirm(name, avatarId, isKids, if (removePin) "" else pin.takeIf { it.isNotBlank() }, pendingPicture) },
+                onClick = {
+                    onConfirm(name, avatarId, isKids, if (removePin) "" else pin.takeIf { it.isNotBlank() }, pendingPicture)
+                },
                 enabled = name.isNotBlank() && !nameTaken && (removePin || pin.isEmpty() || pin.length >= 4),
             )
         },

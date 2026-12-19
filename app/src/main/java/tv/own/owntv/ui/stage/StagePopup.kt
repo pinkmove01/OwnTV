@@ -118,6 +118,7 @@ fun StageConfirm(
     confirm: String,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
     cancel: String = androidx.compose.ui.res.stringResource(tv.own.owntv.R.string.common_cancel),
     focusCancel: Boolean = false,
     eyebrow: String? = LocalPopupEyebrow.current,
@@ -128,7 +129,7 @@ fun StageConfirm(
     val first = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
     StagePopup(
-        onDismiss = onBack, title = title, body = body, eyebrow = eyebrow, width = width,
+        onDismiss = onBack, title = title, body = body, eyebrow = eyebrow, width = width, modifier = modifier,
         buttons = {
             StageButton(cancel, onClick = onCancel, height = 56.mpx, textSize = 19, modifier = if (focusCancel) Modifier.focusRequester(first) else Modifier)
             StageButton(confirm, onClick = onConfirm, height = 56.mpx, textSize = 19, tinted = true, modifier = if (focusCancel) Modifier else Modifier.focusRequester(first))

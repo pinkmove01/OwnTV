@@ -15,6 +15,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,11 +83,19 @@ internal fun TopBar(
         ?: meta.episodeNumber?.let { stringResource(R.string.player_episode_number, it) }
         ?: ""
     val localizedSubtitle = meta.localizedSubtitle()
+    // Films and series: the title art in place of the name, once it has arrived and loaded.
+    val titleArt = meta.titleLogoUrl.takeUnless { isLive }
+    var titleArtFailed by remember(titleArt) { mutableStateOf(false) }
+    val showTitleArt = titleArt != null && !titleArtFailed
+    // An episode carries its show's name as the subtitle; a film's name is the title.
+    val episode = meta.seasonNumber != null || meta.episodeNumber != null
+    val res by player.videoRes.collectAsStateWithLifecycle()
+    val ultraHdBadge = !isLive && isUltraHd(res)
     val vodSubtitle = if (isLive) {
         meta.subtitle
     } else {
         buildList {
-            localizedSubtitle?.takeIf { it.isNotBlank() }?.let(::add)
+            localizedSubtitle?.takeIf { it.isNotBlank() && !(showTitleArt && episode) }?.let(::add)
             meta.seasonNumber?.let { add(stringResource(R.string.player_season_number, it)) }
         }.joinToString(stringResource(R.string.content_metadata_separator)).ifBlank { null }
     }
@@ -102,16 +113,28 @@ internal fun TopBar(
         }
         Column(Modifier.weight(1f)) {
             val chipRow: @Composable () -> Unit = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // One line: a chip that does not fit is left out whole. In a Row the last one was
+                // squeezed instead and broke mid-word ("STERE" / "O") when a long channel's chips
+                // outgrew the left half.
+                FlowRow(
+                    maxLines = 1,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (ultraHdBadge) res?.let { UltraHdBadge(it) }
                     val durMin = (duration / 60000)
                     val parts = buildList {
                         meta.year?.takeIf { it.isNotBlank() }?.let { add(it) }
                         if (!isLive && durMin > 0) add(stringResource(R.string.player_duration_minutes, durMin))
-                        addAll(chips) // aspect · resolution · fps · audio
+                        // aspect · resolution · fps · audio — 4K already stands in its badge
+                        addAll(if (ultraHdBadge) chips.filterNot { it == res } else chips)
                     }
                     parts.forEachIndexed { i, label ->
-                        if (i > 0) Box(Modifier.size(3.dp).clip(CircleShape).background(hudInk.copy(alpha = 0.3f)))
-                        Text(label, style = tv.own.owntv.ui.theme.stageText(22, 700), color = hudInk.copy(alpha = 0.5f))
+                        // The dot travels with the chip after it, so a dropped chip never leaves one behind.
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (i > 0) Box(Modifier.size(3.dp).clip(CircleShape).background(hudInk.copy(alpha = 0.3f)))
+                            Text(label, style = tv.own.owntv.ui.theme.stageText(22, 700), color = hudInk.copy(alpha = 0.5f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     // The LIVE badge has left the top bar: live status belongs beside the timeline that
                     // describes it, so it is now the stateful badge at the right end of the dock's band A.
@@ -140,10 +163,21 @@ internal fun TopBar(
                 }
                 below?.invoke()
             } else {
+                if (showTitleArt && titleArt != null) {
+                    tv.own.owntv.ui.stage.StageTitleArt(
+                        url = titleArt,
+                        contentDescription = if (episode) meta.subtitle else displayTitle,
+                        onFailed = { titleArtFailed = true },
+                        modifier = Modifier.padding(bottom = 4.dp).widthIn(max = 420.dp).fillMaxWidth().height(72.dp),
+                    )
+                }
                 vodSubtitle?.let {
                     Text(it, style = tv.own.owntv.ui.theme.stageText(22, 700), color = hudInk.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(displayTitle, style = tv.own.owntv.ui.theme.stageText(32, 600), color = hudInk, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // A film's art is its name; an episode keeps its own name under the show's art.
+                if (!showTitleArt || episode) {
+                    Text(displayTitle, style = tv.own.owntv.ui.theme.stageText(32, 600), color = hudInk, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Spacer(Modifier.height(2.dp))
                 chipRow()
             }
@@ -159,6 +193,17 @@ internal fun TopBar(
           if (trailing != null) trailing()
       }
     }
+}
+
+/** The 4K badge of a film or episode: the engine's own resolution label, on gold. */
+@Composable
+private fun UltraHdBadge(label: String) {
+    Text(
+        label,
+        style = tv.own.owntv.ui.theme.stageText(18, 800),
+        color = Color(0xFF1A1300),
+        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFE2B23C)).padding(horizontal = 8.dp, vertical = 1.dp),
+    )
 }
 
 /** The channel logo tile, falling back to the first letters of the channel name. */
@@ -216,7 +261,7 @@ internal fun ChannelCard(player: PlaybackEngine, modifier: Modifier = Modifier, 
  *  accepting digits" and the bar along the bottom drains over the auto-submit window, so the wait is
  *  visible instead of mysterious. [error] turns it into the failure readout for the same number. */
 @Composable
-internal fun ChannelNumberCard(digits: String, error: String? = null, modifier: Modifier = Modifier) {
+internal fun ChannelNumberCard(digits: String, modifier: Modifier = Modifier, error: String? = null) {
     // Animations Off: a steady caret, with no infinite transition started (never a 0 ms one).
     val caretAlpha = if (!animationsOn) 1f else {
         val caret = rememberInfiniteTransition(label = "tuneCaret")
@@ -322,6 +367,9 @@ internal fun BottomBar(
     player: PlaybackEngine, isLive: Boolean, position: () -> Long, duration: Long,
     volume: Int, audioCount: Int, subCount: Int, zoomMode: ZoomMode, speedLabel: String,
     onScrubLive: ((Int) -> Unit)?, timeshiftOffset: () -> Int?, onGoToLive: (() -> Unit)?, onOpenJumpBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    // The catch-up button opens the channel's archive page rather than the "Go back to…" list, and says so.
+    jumpBackIsArchive: Boolean = false,
     liveProgrammes: List<LiveProgramme> = emptyList(),
     liveGaps: () -> List<LongRange> = { emptyList() },
     compatMode: Boolean?, onToggleCompatMode: (() -> Unit)?,
@@ -330,11 +378,14 @@ internal fun BottomBar(
     favorite: Boolean = false, onToggleFavorite: (() -> Unit)? = null,
     onPreviousChannel: (() -> Unit)? = null,
     onOtherChannels: (() -> Unit)? = null, otherChannelsCount: Int = 0,
+    hasSources: Boolean = false,
     onOpenDialog: (HudDialog) -> Unit, onPip: (() -> Unit)?, onAudioMode: (() -> Unit)?,
     onMultiview: (() -> Unit)? = null, onRecordThis: (() -> Unit)? = null, recordingThis: Boolean = false,
     /** Given to whichever timeline is drawn, so Left/Right with the controls hidden can land on it. */
     seekFocus: FocusRequester? = null,
-    onBack: () -> Unit, modifier: Modifier = Modifier,
+    /** The skip button, while it shows: Up from a film's timeline goes to it. */
+    seekUpFocus: FocusRequester? = null,
+    onBack: () -> Unit,
 ) {
     // Changes only while rewound into the archive. The film position is read lower still, by
     // [VodTimeline], so the tool buttons do not redraw every second.
@@ -366,7 +417,7 @@ internal fun BottomBar(
                 Spacer(Modifier.height(10.dp))
             }
             !isLive && duration > 0 -> {
-                VodTimeline(player, position, duration, seekFocus)
+                VodTimeline(player, position, duration, seekFocus, seekUpFocus)
                 Spacer(Modifier.height(10.dp))
             }
             // A live channel with no archive has no timeline to scrub, but it still has a state to
@@ -415,7 +466,7 @@ internal fun BottomBar(
                         // transport button beside it, and a plain clock would not say which of the
                         // two time controls this is.
                         PlayerControl.CATCH_UP -> if (onOpenJumpBack != null) {
-                            CtrlButton(OwnTVIcon.CATCHUP, label = stringResource(R.string.player_tool_catchup)) { onOpenJumpBack() }
+                            CtrlButton(OwnTVIcon.CATCHUP, label = stringResource(if (jumpBackIsArchive) R.string.content_channel_archive else R.string.player_tool_catchup)) { onOpenJumpBack() }
                         }
                         // Back to the channel watched before; present only once there is one.
                         PlayerControl.PREVIOUS_CHANNEL -> if (onPreviousChannel != null) {
@@ -427,6 +478,11 @@ internal fun BottomBar(
                         }
                         // Not shown on the TV: Back from the player already returns to the match page.
                         PlayerControl.MATCH -> Unit
+                        // The same channel in another quality, category or playlist. Live only; the
+                        // list is read when it opens.
+                        PlayerControl.SOURCES -> if (hasSources) {
+                            CtrlButton(OwnTVIcon.PLAYLIST, label = stringResource(R.string.player_tool_sources)) { onOpenDialog(HudDialog.SOURCES) }
+                        }
                         // Belongs to the tools cluster; `clusterFor` never hands them to this loop.
                         PlayerControl.BRIGHTNESS, PlayerControl.CHANNEL_LIST, PlayerControl.ENGINE,
                         PlayerControl.ASPECT, PlayerControl.QUALITY, PlayerControl.MINI_PLAYER, PlayerControl.AUDIO_ONLY,
@@ -458,8 +514,16 @@ internal fun BottomBar(
                         }
                         // Aspect/zoom works in every mode now — direct mode resizes the surface view
                         // itself (see MpvVideoSurface), GL mode scales internally.
+                        // A press steps to the next mode (named beside the label, so each press shows
+                        // where it landed); OK held opens the whole list.
                         PlayerControl.ASPECT ->
-                            CtrlButton(OwnTVIcon.ASPECT, active = zoomMode != ZoomMode.FIT, label = stringResource(R.string.player_tool_aspect)) { onOpenDialog(HudDialog.ZOOM) }
+                            CtrlButton(
+                                OwnTVIcon.ASPECT,
+                                active = zoomMode != ZoomMode.FIT,
+                                label = stringResource(R.string.player_tool_aspect),
+                                value = stringResource(zoomMode.labelRes),
+                                onLongClick = { onOpenDialog(HudDialog.ZOOM) },
+                            ) { player.setZoomModeByUser(ZoomMode.entries[(zoomMode.ordinal + 1) % ZoomMode.entries.size]) }
                         // Only when this stream offers several; tinted while a pick overrides Auto.
                         PlayerControl.QUALITY -> {
                             val qualities by player.videoQualities.collectAsStateWithLifecycle()
@@ -518,7 +582,7 @@ internal fun BottomBar(
                         PlayerControl.GO_LIVE, PlayerControl.VOLUME, PlayerControl.BRIGHTNESS,
                         PlayerControl.SPEED, PlayerControl.SUBTITLES, PlayerControl.AUDIO,
                         PlayerControl.FAVOURITE, PlayerControl.CATCH_UP, PlayerControl.PREVIOUS_CHANNEL,
-                        PlayerControl.OTHER_CHANNELS, PlayerControl.MATCH, PlayerControl.CHANNEL_LIST,
+                        PlayerControl.OTHER_CHANNELS, PlayerControl.MATCH, PlayerControl.SOURCES, PlayerControl.CHANNEL_LIST,
                         -> Unit
                     }
                 }
@@ -536,7 +600,7 @@ private fun volumeIcon(volume: Int): OwnTVIcon = when {
 /** A film's seek bar and its two time caps — the only part of the dock that needs the position, so the
  *  only part that recomposes as it ticks. */
 @Composable
-private fun VodTimeline(player: PlaybackEngine, position: () -> Long, duration: Long, seekFocus: FocusRequester?) {
+private fun VodTimeline(player: PlaybackEngine, position: () -> Long, duration: Long, seekFocus: FocusRequester?, upFocus: FocusRequester?) {
     val seekStep by player.seekStepMs.collectAsStateWithLifecycle() // Settings -> Seek step
     val buffered by player.bufferedMs.collectAsStateWithLifecycle()
     val pos = position()
@@ -544,7 +608,7 @@ private fun VodTimeline(player: PlaybackEngine, position: () -> Long, duration: 
         TimeCap(formatTime(pos), Alignment.Start)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
-            SeekBar(positionMs = pos, durationMs = duration, bufferedMs = buffered, stepMs = seekStep, onSeek = { player.seekBy(it) }, focusRequester = seekFocus)
+            SeekBar(positionMs = pos, durationMs = duration, bufferedMs = buffered, stepMs = seekStep, onSeek = { player.seekBy(it) }, focusRequester = seekFocus, upFocus = upFocus)
         }
         Spacer(Modifier.width(12.dp))
         TimeCap(stringResource(R.string.player_time_remaining, formatTime((duration - pos).coerceAtLeast(0))), Alignment.End)
@@ -562,6 +626,8 @@ internal fun NextEpisodeCard(
     onPlayNow: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    /** At the start of the end credits, staying means watching them: "Watch credits" instead of Cancel. */
+    atCredits: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -594,10 +660,66 @@ internal fun NextEpisodeCard(
                 tinted = true,
             )
             tv.own.owntv.ui.stage.StageButton(
-                stringResource(R.string.common_cancel),
+                stringResource(if (atCredits) R.string.player_watch_credits else R.string.common_cancel),
                 onClick = onCancel,
                 icon = OwnTVIcon.CLOSE,
             )
         }
+    }
+}
+
+/** The skip button: "Skip intro", "Skip credits", "Next episode"… — one press does what it says. */
+@Composable
+internal fun SkipPill(
+    action: tv.own.owntv.player.SkipAction,
+    focus: FocusRequester,
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    tv.own.owntv.ui.stage.StageButton(
+        stringResource(
+            when (action) {
+                tv.own.owntv.player.SkipAction.SKIP_INTRO -> R.string.player_skip_intro
+                tv.own.owntv.player.SkipAction.SKIP_RECAP -> R.string.player_skip_recap
+                tv.own.owntv.player.SkipAction.SKIP_CREDITS -> R.string.player_skip_credits
+                tv.own.owntv.player.SkipAction.SKIP_PREVIEW -> R.string.player_skip_preview
+                tv.own.owntv.player.SkipAction.NEXT_EPISODE -> R.string.content_action_next_episode
+            },
+        ),
+        onClick = onSkip,
+        modifier = modifier.focusRequester(focus),
+        icon = OwnTVIcon.SKIP_NEXT,
+        tinted = true,
+    )
+}
+
+/** The 3-second notice at the end credits when they are skipped automatically: any key stays on them. */
+@Composable
+internal fun NextEpisodeNotice(title: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .widthIn(max = 360.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(hudShade(0.82f))
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        Text(
+            stringResource(R.string.content_action_next_episode),
+            style = tv.own.owntv.ui.theme.stageText(25, 600),
+            color = hudAccent,
+            fontWeight = FontWeight.Bold,
+        )
+        if (title.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                title,
+                style = tv.own.owntv.ui.theme.stageText(25, 500),
+                color = hudInk,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.player_keep_credits), style = tv.own.owntv.ui.theme.stageText(20, 500), color = hudInk)
     }
 }

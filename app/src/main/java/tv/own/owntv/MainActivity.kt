@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -31,6 +32,7 @@ import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 import org.koin.androidx.compose.koinViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import tv.own.owntv.core.database.DatabaseUpgrade
 import tv.own.owntv.core.util.Perf
 import tv.own.owntv.core.launcher.LauncherDeepLink
 import tv.own.owntv.features.profiles.ProfileGate
@@ -93,9 +95,8 @@ open class MainActivity : ComponentActivity() {
     private var startupSettled = false
 
     private val player: tv.own.owntv.player.OwnTVPlayer by inject()
-    private val previewEngine: tv.own.owntv.player.LivePreviewEngine by inject()
-    private val heroPreviewEngine: tv.own.owntv.player.HeroPreviewEngine by inject()
     private val engines: tv.own.owntv.player.PlaybackEngines by inject()
+    private val visibility: tv.own.owntv.core.player.PlaybackVisibilityWatch by inject()
     private val handOff: tv.own.owntv.features.pip.AppHandOff by inject()
     // Activity-scoped: the same instance Compose retrieves via koinViewModel() inside setContent.
     private val shellViewModel: ShellViewModel by viewModel()
@@ -121,17 +122,33 @@ open class MainActivity : ComponentActivity() {
         Log.d(TAG, "onNewIntent deepLinkHost=${intent.data?.host} deepLinkType=${pendingDeepLink?.javaClass?.simpleName ?: "none"}")
     }
 
+    /**
+     * Left the app — Home, another app, exited, logged out, the picture-in-picture window closed, or the
+     * television switched off while this activity kept running: stop playback and free the demuxer cache +
+     * decoder buffers — holding them while invisible got the process LMK-killed on real TVs. Every engine:
+     * mpv, the Live engine (its audio must stop too), each Multiview tile and the hero. The relock first: it
+     * reads what is playing before the engines free it.
+     *
+     * Back: bring back what was freed — a VOD restored paused at its position, a live channel re-tuned to
+     * the live edge — so Play resumes instead of sitting on a dead stream. No-op on a fresh launch. Not
+     * before the relock check is done: what it found sealed must not come back first.
+     */
+    private val onVisibility: (Boolean) -> Unit = { visible ->
+        if (visible) shellViewModel.afterSealCheck { engines.onAppForegrounded() }
+        else { shellViewModel.relockCategories(); engines.onAppBackgrounded() }
+    }
+
     override fun onStop() {
         super.onStop()
-        // Backgrounded (Home / another app), exited, logged out, or the picture-in-picture window closed:
-        // stop playback and free the demuxer cache + decoder buffers — holding them while invisible got
-        // the process LMK-killed on real TVs. Every engine: mpv, the Live engine (its audio must stop
-        // too), each Multiview tile and the hero. A picture-in-picture window only pauses the activity,
-        // so playback there never reaches it. The relock first: it reads what is playing before the
-        // engines free it.
-        if (!isChangingConfigurations) { shellViewModel.relockCategories(); engines.onAppBackgrounded() }
+        // A picture-in-picture window only pauses the activity, so playback there never reaches this.
+        if (!isChangingConfigurations) visibility.activityStopped()
         handOff.onActivityStopped()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onDestroy() {
+        visibility.removeListener(onVisibility)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -146,11 +163,8 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Paired with onStop: bring back what was freed while backgrounded (notably the TV screensaver, which
-        // kicks in during a long pause) — a VOD restored paused at its position, and a live channel re-tuned
-        // to the live edge — so Play resumes instead of sitting on a dead/empty stream. No-op on fresh launch.
-        // Not before the relock check is done: what it found sealed must not come back first.
-        shellViewModel.afterSealCheck { engines.onAppForegrounded() }
+        // Paired with onStop (see [onVisibility]); notably the TV screensaver, which kicks in during a long pause.
+        visibility.activityStarted()
         // Staleness-based auto refresh on resume (interval modes only — STARTUP is cold-start only). The
         // ViewModel throttles this internally so a quick toggle doesn't re-run the check.
         shellViewModel.checkAutoRefresh(includeStartup = false)
@@ -193,10 +207,13 @@ open class MainActivity : ComponentActivity() {
         // The window only pauses the activity, so onStop's relock never runs while it is open: going into
         // it is leaving the app, and a channel from a category the PIN opened stops there too.
         addOnPictureInPictureModeChangedListener { if (it.isInPictureInPictureMode) shellViewModel.relockCategories() }
+        visibility.addListener(onVisibility)
         val splashDeadline = SystemClock.uptimeMillis() + SPLASH_TIMEOUT_MS
         var readyAt = 0L
         splash.setKeepOnScreenCondition {
             val now = SystemClock.uptimeMillis()
+            // A database migration can run for a minute or more; its own screen explains the wait.
+            if (DatabaseUpgrade.running.value) return@setKeepOnScreenCondition false
             if (!contentReady) return@setKeepOnScreenCondition now < splashDeadline
             if (readyAt == 0L) readyAt = now
             // Then until the shell is on the start-up screen, so Home does not flash first.
@@ -231,6 +248,14 @@ open class MainActivity : ComponentActivity() {
             // something else.
             @Suppress("RememberReturnType")
             remember { Perf.stamp("first-composition"); Unit }
+
+            // Only a migration still running after a second gets the screen, so a quick one does not flash it.
+            val migrating by DatabaseUpgrade.running.collectAsState()
+            val showMigration by produceState(false, migrating) { value = false; if (migrating) { kotlinx.coroutines.delay(1_000); value = true } }
+            if (migrating && showMigration) {
+                tv.own.owntv.features.recovery.DatabaseMigrationScreen()
+                return@setContent
+            }
 
             // Hold the screen on while video is actually playing, so the TV screensaver doesn't
             // start mid-channel/episode; released when paused/stopped (then the screensaver is fine).
@@ -475,7 +500,7 @@ open class MainActivity : ComponentActivity() {
                                 onStartupSettled = { startupSettled = true },
                                 onSwitchProfile = {
                                     // Stop playback and return to the "Who's watching?" gate — no app restart.
-                                    player.onAppBackgrounded(); player.discardBackgroundRestore(); previewEngine.stop(); previewEngine.discardBackgroundRestore(); heroPreviewEngine.stop()
+                                    tv.own.owntv.features.profiles.stopPlaybackForProfileGate(shellViewModel, engines)
                                     // Force the gate open even with a single unpinned profile (cold-start gate would
                                     // skip it). requestSwitchProfile() clears the active profile
                                     // authentication and raises the request.
