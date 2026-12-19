@@ -132,6 +132,13 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
             modules(coreModule, appModule, databaseModule, dataModule, playerModule)
         }
         Perf.stamp("koin-started")
+        // Folder subtitles: on every streaming VOD load (movie / episode) attach and select the file in
+        // /storage/emulated/0/Download/자막 … that matches the playing title (see BundledSubtitles and
+        // SubtitleController.autoAttachProvider; one-shot guarded inside the controller).
+        runCatching {
+            GlobalContext.get().get<tv.own.owntv.core.subtitles.SubtitleController>()
+                .autoAttachProvider = tv.own.owntv.player.BundledSubtitles.provider()
+        }
         // A chosen icon colour ("Later", the first-run pick, a restore) reaches the launcher when the app
         // is next in the background, never while it is on screen.
         tv.own.owntv.core.brand.AppIconSwitcher.start(this, GlobalContext.get().get())

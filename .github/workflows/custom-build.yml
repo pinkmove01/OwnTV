@@ -10,27 +10,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout app
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
+      # 비공개/포크 커스텀 core: core-1.0.73 + SubtitleController.autoAttachProvider /
+      # pendingVodRestore (스트리밍 VOD 자막 자동 첨부). settings.gradle.kts 의 owntv.corePath 로 연결한다.
       - name: Checkout core
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: pinkmove01/OwnTV_Core
           path: core
 
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
-      - uses: android-actions/setup-android@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
 
       # ── 앱 이름 ──────────────────────────────────────────────
-      # core 의 app_name 은 core/core/src/main/res/values/donottranslate.xml 에 있고
-      # translatable="false" 입니다. 라이브러리 값은 app 값보다 약하므로,
-      # app 모듈의 strings.xml 에 app_name 을 넣는 것이 확실한 방법입니다.
+      # v5.2.3 부터 app_name 문자열은 core 라이브러리
+      # (core/core/src/main/res/values/donottranslate.xml)에만 있습니다. 앱 리소스가
+      # 라이브러리 리소스보다 우선하므로 app 모듈의 strings.xml 에 app_name 을 넣어 덮어씁니다.
       # NEW_NAME 을 원하는 이름으로 바꾸세요 (한글 OK). 그대로 두면 이름은 유지됩니다.
       # ────────────────────────────────────────────────────────
       - name: Branding name
@@ -41,13 +45,15 @@ jobs:
           python3 - <<'PY'
           import os, re, pathlib
           name = (os.environ.get("APP_NAME") or "").strip()
-          p = pathlib.Path("app/src/main/res/values/strings.xml")
-          text = p.read_text(encoding="utf-8")
           if not name or name == "NEW_NAME":
               print("APP_NAME=NEW_NAME 그대로 -> 이름 변경 건너뜀 (OwnTV 유지)")
-          else:
-              esc = name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-              new = '<string name="app_name">%s</string>' % esc
+              raise SystemExit(0)
+          esc = name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+          new = '<string name="app_name">%s</string>' % esc
+          p = pathlib.Path("app/src/main/res/values/strings.xml")
+          p.parent.mkdir(parents=True, exist_ok=True)
+          if p.exists():
+              text = p.read_text(encoding="utf-8")
               pat = re.compile(r'<string name="app_name"[^>]*>.*?</string>', re.S)
               if pat.search(text):
                   text = pat.sub(new, text)
@@ -55,10 +61,11 @@ jobs:
               else:
                   text = text.replace("</resources>", "    " + new + "\n</resources>")
                   print("app_name 신규 추가 ->", name)
-              p.write_text(text, encoding="utf-8")
+          else:
+              text = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    %s\n</resources>\n' % new
+              print("app_name 신규 추가 ->", name)
+          p.write_text(text, encoding="utf-8")
           PY
-          echo "--- app/src/main/res/values/strings.xml ---"
-          cat app/src/main/res/values/strings.xml
 
       # ── 아이콘 / TV 배너 ─────────────────────────────────────
       # 저장소 루트의 icon.png 를 씁니다. 없으면 기존 아이콘 그대로 빌드.
@@ -100,93 +107,28 @@ jobs:
             -strip "PNG32:core/core/src/main/res/drawable-xhdpi/owntv_banner_eggshell.png"
           echo "배너 -> drawable-xhdpi/owntv_banner_eggshell.png 320x180"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
-      # ── 패치 + 자막/폰트 넣기 ────────────────────────────────
-      # 폰에서는 폴더 경로를 직접 입력하기 번거로우므로,
-      # 저장소 "루트"에 올린 파일을 자동으로 찾아 assets 에 넣습니다.
-      #   *.srt *.vtt *.ass *.ssa *.sub  -> app/src/main/assets/subtitles/
-      #   mapping.json                   -> app/src/main/assets/subtitles/
-      #   *.ttf *.otf                    -> app/src/main/assets/fonts/
+      # ── 자막 자동 첨부 소스 ───────────────────────────────────
+      # custom-src/BundledSubtitles.kt (폴더 직접 스캔 방식)를 app 모듈로 복사한다.
+      # v5.2.3 부터는 assets/subtitles·assets/fonts 를 쓰지 않으므로 (자막은 폴더에서 직접,
+      # 폰트는 앱 자체 설정) 패치 zip / 에셋 묶음 단계는 없다.
+      # i18n 리터럴 검사(preBuild → verifyI18nLiterals)가 이 파일도 스캔하므로
+      # tools/i18n/safe_literals.txt 에 분류가 들어 있어야 한다.
       # ────────────────────────────────────────────────────────
-      - name: Patch and bundle subtitles/fonts
-        run: |
-          set -e
-          unzip -o -q owntv-patch.zip
-          git apply owntv-patch/owntv-app.patch
-          cp -r owntv-patch/app-src/* app/src/main/java/
-          ( cd core && git apply ../owntv-patch/owntv-core.patch )
-          echo "패치 적용 완료 (app + core)"
-
-          SUB=app/src/main/assets/subtitles
-          FNT=app/src/main/assets/fonts
-          mkdir -p "$SUB" "$FNT"
-
-          echo "== 자막 수집 (custom-assets/subtitles -> 루트 순) =="
-          n=0
-          shopt -s nullglob nocaseglob
-          for d in custom-assets/subtitles .; do
-            [ -d "$d" ] || continue
-            for f in "$d"/*.srt "$d"/*.vtt "$d"/*.ass "$d"/*.ssa "$d"/*.sub; do
-              cp -f "$f" "$SUB/"
-              echo "  자막: $(basename "$f")  <-  $d"
-              n=$((n + 1))
-            done
-          done
-          shopt -u nullglob nocaseglob
-          if [ "$n" -eq 0 ]; then echo "  (자막 파일 없음 -> 자막 없이 빌드)"; fi
-
-          if [ -f custom-assets/subtitles/mapping.json ]; then
-            cp -f custom-assets/subtitles/mapping.json "$SUB/mapping.json"
-            echo "  매핑: custom-assets/subtitles/mapping.json"
-          elif [ -f mapping.json ]; then
-            cp -f mapping.json "$SUB/mapping.json"
-            echo "  매핑: mapping.json (루트)"
-          else
-            printf '{}\n' > "$SUB/mapping.json"
-            echo "  매핑: 파일 없음 -> {} 생성"
-          fi
-
-          echo "== 폰트 수집 (custom-assets/fonts -> 루트 순, 첫 1개만) =="
-          files=()
-          shopt -s nullglob nocaseglob
-          for d in custom-assets/fonts .; do
-            [ -d "$d" ] || continue
-            for f in "$d"/*.ttf "$d"/*.otf; do files+=("$f"); done
-          done
-          shopt -u nullglob nocaseglob
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "  (폰트 파일 없음 -> 기본 폰트로 빌드)"
-          else
-            if [ ${#files[@]} -gt 1 ]; then
-              echo "  ⚠ 폰트 ${#files[@]}개 발견 — 첫 번째만 APK 에 들어갑니다:"
-              printf '     - %s\n' "${files[@]}"
-            fi
-            cp -f "${files[0]}" "$FNT/"
-            echo "  적용 폰트: ${files[0]}"
-            for f in "$FNT"/*.ttf "$FNT"/*.otf; do
-              [ -f "$f" ] || continue
-              echo "    $(basename "$f") | $(stat -c%s "$f") bytes | $(file -b "$f")"
-            done
-          fi
-
-          echo "== assets/subtitles =="
-          ls -1 "$SUB" || true
-          echo "== assets/fonts =="
-          ls -1 "$FNT" || true
       - name: Subtitle source = direct folder
         run: |
+          set -e
           cp -f custom-src/BundledSubtitles.kt app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt
           grep -q 'Download/' app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt \
             || { echo 'ERROR: BundledSubtitles.kt 교체 실패'; exit 1; }
           ls -l app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt
-          echo "자막 소스: assets -> 폴더 직접경로 교체 완료"
+
       - name: Build APK
         run: |
           set -e
           mkdir -p ~/.gradle
           echo "owntv.corePath=$GITHUB_WORKSPACE/core" >> ~/.gradle/gradle.properties
-          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> ~/.gradle/gradle.properties
           chmod +x ./gradlew
           ./gradlew :app:assembleStandardDebug --stacktrace
 
@@ -196,8 +138,8 @@ jobs:
           set -e
           APK=$(ls app/build/outputs/apk/standard/debug/*.apk | head -1)
           echo "APK=$APK"; ls -lh "$APK"
-          echo "== APK 안의 자막/폰트 =="
-          unzip -l "$APK" | grep -E 'assets/(subtitles|fonts)/' || echo "(없음)"
+          echo "== APK 안의 BundledSubtitles / 자막 클래스 =="
+          unzip -l "$APK" | grep -E 'classes.*\.dex' | head -5 || true
           echo "== 표시 이름 / 패키지 =="
           AAPT2=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name aapt2 2>/dev/null | sort | tail -1 || true)
           if [ -n "$AAPT2" ]; then
@@ -205,16 +147,16 @@ jobs:
           else
             echo "aapt2 없음 (이름 확인 생략)"
           fi
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
           {
             echo "### 빌드 결과"
             echo ""
             echo '```'
             ls -lh "$APK"
-            unzip -l "$APK" | grep -E 'assets/(subtitles|fonts)/' || echo "(assets 비어 있음)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: apk
           path: app/build/outputs/apk/standard/debug/*.apk

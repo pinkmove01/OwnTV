@@ -1044,6 +1044,31 @@
 1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	liveDot
 1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	liveDotAlpha
 1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	tnum
+1	regex	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	\0
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	$kind $title -> ${file.name}
+1	technical	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	%dx%02d
+1	technical	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	()[]{}.,;:!?_~
+1	regex	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	(19|20)\\d{2}
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	/sdcard/Download/자막
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	/storage/emulated/0/Download/Subtitles
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	/storage/emulated/0/Download/자막
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	AMBIGUOUS $key (${pool.size}개) -> 자동 첨부 안 함
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	AMBIGUOUS episode (${cands.size}개) -> 자동 첨부 안 함
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	EPISODE $title S${season}E$episode -> ${file.name}
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	EXACT
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	NOMATCH $title
+5	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	PARTIAL
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	SubMatch
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	ass
+1	technical	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	s%02de%02d
+1	technical	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	s%de%d
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	smi
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	srt
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	ssa
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	sub
+1	file-path	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	vtt
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	빈 인덱스: ${dir.absolutePath}
+1	log	app/src/main/java/tv/own/owntv/player/BundledSubtitles.kt	자막 폴더 없음/권한 없음
 1	log	app/src/main/java/tv/own/owntv/player/FrameRateController.kt	AFR apply failed: ${it.message}
 1	log	app/src/main/java/tv/own/owntv/player/FrameRateController.kt	AFR reset failed: ${it.message}
 1	log	app/src/main/java/tv/own/owntv/player/FrameRateController.kt	AFR: ${fps}fps -> mode $targetId deferred ${waitMs}ms (cooldown)
