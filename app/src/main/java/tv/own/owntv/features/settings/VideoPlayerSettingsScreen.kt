@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,11 +27,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import androidx.tv.material3.Text
 import tv.own.owntv.core.database.entity.FOLLOW_GLOBAL_LATENCY_SECS
 import tv.own.owntv.R
 import tv.own.owntv.core.settings.SubtitleStyle
+import tv.own.owntv.player.SubtitleTuningStore
 import tv.own.owntv.player.ZoomMode
 import tv.own.owntv.player.alignment
 import androidx.compose.ui.res.pluralStringResource
@@ -142,6 +146,8 @@ internal data class VideoQuickRef(
 internal val SUBTITLE_APPEARANCE_SEARCH_ROWS: List<Int> = listOf(
     R.string.settings_subtitle_size, R.string.settings_subtitle_font, R.string.settings_subtitle_color_short,
     R.string.settings_subtitle_position_short, R.string.settings_subtitle_background_transparency,
+    // Custom TV버전01: the fine vertical position slider and the external .ttf/.otf font picker.
+    R.string.settings_subtitle_vertical_position, R.string.settings_subtitle_external_font,
 )
 
 /** Every row of this screen that can be pinned to Quick, in the order the sections show them. */
@@ -2263,18 +2269,32 @@ fun SubtitleStylePage(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val color by vm.subtitleColor.collectAsStateWithLifecycle()
     val position by vm.subtitlePosition.collectAsStateWithLifecycle()
     val bgOpacity by vm.subtitleBgOpacity.collectAsStateWithLifecycle()
+    // Custom TV버전01: the fine subtitle tuning the pinned core has no keys for — a vertical
+    // position offset (0–40 %) and an external .ttf/.otf font picked from the TV-safe file browser.
+    val context = LocalContext.current
+    val tuning = remember(context) { SubtitleTuningStore.get(context) }
+    val bottomPercent by tuning.bottomPercent.collectAsStateWithLifecycle()
+    val customFontName by tuning.fontName.collectAsStateWithLifecycle()
+    val fontRevision by tuning.fontRevision.collectAsStateWithLifecycle()
+    val previewFamily: androidx.compose.ui.text.font.FontFamily? = remember(customFontName, fontRevision) {
+        if (customFontName != null) tuning.typeface()?.let { androidx.compose.ui.text.font.FontFamily(it) } else null
+    }
+    val fontFailed = stringResource(R.string.settings_subtitle_external_font_failed)
+    var showFontPicker by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<SubEdit?>(null) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    val sizes = SUB_SIZES.map { it.first.toString() to stringResource(it.second) }
+    val exoPercent = subSizePercent(scaleExo)
+    val mpvPercent = subSizePercent(scaleMpv)
     StageFullPage(
         parents = listOf(stringResource(R.string.settings_group_sound_subtitles)),
         title = stringResource(R.string.settings_subtitle_appearance),
-        count = pluralStringResource(R.plurals.settings_setting_count, if (enabled) 8 else 1, if (enabled) 8 else 1),
+        count = pluralStringResource(R.plurals.settings_setting_count, if (enabled) 10 else 1, if (enabled) 10 else 1),
         onBack = onBack,
         modifier = modifier,
         // The point of every row is how the subtitle looks, so the preview stays at the top of the panel.
-        panelTop = { Box(Modifier.padding(bottom = 20.mpx)) { SubtitlePreview(enabled = enabled, scale = scaleExo, font = font, color = color, position = position, bgOpacity = bgOpacity) } },
+        panelTop = { Box(Modifier.padding(bottom = 20.mpx)) { SubtitlePreview(enabled = enabled, scale = scaleExo, font = font, color = color, position = position, bgOpacity = bgOpacity, bottomPercent = bottomPercent, customFamily = previewFamily) } },
     ) {
         val custom = stringResource(R.string.settings_subtitle_customize)
         val customValue = SettingValue.Switch(enabled)
@@ -2285,18 +2305,52 @@ fun SubtitleStylePage(onBack: () -> Unit, modifier: Modifier = Modifier) {
             modifier = Modifier.focusRequester(first),
         )
         if (enabled) {
-            SubStyleRow(stringResource(R.string.settings_subtitle_size) + dotSeparator() + stringResource(R.string.settings_player_exoplayer),
-                stringResource(R.string.settings_subtitle_size_description), SettingValue.Choice(subSizeName(scaleExo)), sizes.map { it.second }) { editing = SubEdit.SIZE_EXO }
-            SubStyleRow(stringResource(R.string.settings_subtitle_size) + dotSeparator() + stringResource(R.string.settings_player_mpv),
-                stringResource(R.string.settings_subtitle_size_description), SettingValue.Choice(subSizeName(scaleMpv)), sizes.map { it.second }) { editing = SubEdit.SIZE_MPV }
+            // Fine-grained size sliders: 50 % – 200 % in 5 % steps, ◀ ▶ on the remote (OK opens the
+            // big stepper in the panel). One per engine, as before: mpv and ExoPlayer measure text
+            // differently on a ten-foot screen.
+            SubtitleSliderRow(
+                title = stringResource(R.string.settings_subtitle_size) + dotSeparator() + stringResource(R.string.settings_player_exoplayer),
+                line = stringResource(R.string.settings_subtitle_size_description),
+                percent = exoPercent,
+                range = SubtitleTuningStore.MIN_SIZE_PERCENT..SubtitleTuningStore.MAX_SIZE_PERCENT,
+                onStep = { d -> vm.setSubtitleScaleExo((exoPercent + d * SubtitleTuningStore.SIZE_STEP_PERCENT).coerceIn(SubtitleTuningStore.MIN_SIZE_PERCENT, SubtitleTuningStore.MAX_SIZE_PERCENT) / 100f) },
+            ) { editing = SubEdit.SIZE_EXO }
+            SubtitleSliderRow(
+                title = stringResource(R.string.settings_subtitle_size) + dotSeparator() + stringResource(R.string.settings_player_mpv),
+                line = stringResource(R.string.settings_subtitle_size_description),
+                percent = mpvPercent,
+                range = SubtitleTuningStore.MIN_SIZE_PERCENT..SubtitleTuningStore.MAX_SIZE_PERCENT,
+                onStep = { d -> vm.setSubtitleScaleMpv((mpvPercent + d * SubtitleTuningStore.SIZE_STEP_PERCENT).coerceIn(SubtitleTuningStore.MIN_SIZE_PERCENT, SubtitleTuningStore.MAX_SIZE_PERCENT) / 100f) },
+            ) { editing = SubEdit.SIZE_MPV }
             val fonts = listOf("" to stringResource(R.string.settings_subtitle_default)) + AppFontFamily.entries.map { it.name to subtitleFontFamilyLabel(it) }
             SubStyleRow(stringResource(R.string.settings_subtitle_font), stringResource(R.string.settings_choose_font),
-                SettingValue.Choice(font?.let { subtitleFontFamilyLabel(it) } ?: stringResource(R.string.settings_subtitle_default)), fonts.map { it.second }) { editing = SubEdit.FONT }
+                SettingValue.Choice(customFontName ?: font?.let { subtitleFontFamilyLabel(it) } ?: stringResource(R.string.settings_subtitle_default)), fonts.map { it.second }) { editing = SubEdit.FONT }
+            // External .ttf / .otf font picked through the app's TV-safe file browser (StorageBrowser).
+            SubStyleRow(stringResource(R.string.settings_subtitle_external_font), stringResource(R.string.settings_subtitle_external_font_desc),
+                SettingValue.Opens(customFontName ?: stringResource(R.string.settings_subtitle_external_font_none)), emptyList()) { showFontPicker = true }
+            if (customFontName != null) {
+                val clearTitle = stringResource(R.string.settings_subtitle_external_font_clear)
+                val clearDesc = stringResource(R.string.settings_subtitle_external_font_clear_desc)
+                StageSettingRow(
+                    icon = OwnTVIcon.SUBTITLE, title = clearTitle, desc = clearDesc,
+                    value = SettingValue.Action(stringResource(R.string.settings_subtitle_default)),
+                    onClick = { tuning.clearCustomFont() },
+                    help = settingHelp(null, clearTitle, clearDesc, null, pinnable = false),
+                )
+            }
             SubStyleRow(stringResource(R.string.settings_subtitle_color_short), stringResource(R.string.settings_subtitle_color_description),
                 SettingValue.Opens(subColorLabel(color)), emptyList()) { editing = SubEdit.COLOR }
             val positions = listOf(SubtitleStyle.Position.DEFAULT) + SubtitleStyle.Position.ANCHORS
             SubStyleRow(stringResource(R.string.settings_subtitle_position_short), stringResource(R.string.settings_subtitle_position_description),
                 SettingValue.Choice(subtitlePositionName(position)), positions.map { subtitlePositionName(it) }) { editing = SubEdit.POSITION }
+            // Fine vertical offset: 0–40 % of the picture's height away from the edge, ◀ ▶ in 2 % steps.
+            SubtitleSliderRow(
+                title = stringResource(R.string.settings_subtitle_vertical_position),
+                line = stringResource(R.string.settings_subtitle_vertical_position_desc),
+                percent = bottomPercent,
+                range = SubtitleTuningStore.MIN_BOTTOM_PERCENT..SubtitleTuningStore.MAX_BOTTOM_PERCENT,
+                onStep = { d -> tuning.setBottomPercent((bottomPercent + d * SubtitleTuningStore.BOTTOM_STEP_PERCENT).coerceIn(SubtitleTuningStore.MIN_BOTTOM_PERCENT, SubtitleTuningStore.MAX_BOTTOM_PERCENT)) },
+            ) { editing = SubEdit.VERTICAL }
             SubStyleRow(stringResource(R.string.settings_subtitle_background_transparency), stringResource(R.string.settings_subtitle_background_description),
                 SettingValue.Stepper(subOpacityLabel(bgOpacity)), emptyList(), onStep = { d -> vm.setSubtitleBgOpacity(stepSubOpacity(bgOpacity, d)) }) { editing = SubEdit.BACKGROUND }
             val reset = stringResource(R.string.settings_subtitle_reset_all)
@@ -2309,6 +2363,8 @@ fun SubtitleStylePage(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     vm.setSubtitleColor(SubtitleStyle.COLOR_DEFAULT)
                     vm.setSubtitlePosition(SubtitleStyle.Position.DEFAULT)
                     vm.setSubtitleBgOpacity(SubtitleStyle.OPACITY_DEFAULT)
+                    tuning.setBottomPercent(SubtitleTuningStore.DEFAULT_BOTTOM_PERCENT)
+                    tuning.clearCustomFont()
                 },
                 help = SettingHelp(reset, stringResource(R.string.settings_subtitle_customize_description), hints = settingHints(null, pinnable = false)),
             )
@@ -2316,21 +2372,38 @@ fun SubtitleStylePage(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
         val close = { editing = null }
         when (editing) {
-            SubEdit.SIZE_EXO, SubEdit.SIZE_MPV -> {
-                val exo = editing == SubEdit.SIZE_EXO
-                PickerDialog(
-                    title = stringResource(R.string.settings_subtitle_size),
-                    options = sizes,
-                    selected = nearestSubSize(if (exo) scaleExo else scaleMpv).first.toString(),
-                    onSelect = { v -> if (exo) vm.setSubtitleScaleExo(v.toFloat()) else vm.setSubtitleScaleMpv(v.toFloat()); close() },
-                    onDismiss = close,
-                )
+            SubEdit.SIZE_EXO, SubEdit.SIZE_MPV, SubEdit.VERTICAL -> {
+                val isSize = editing != SubEdit.VERTICAL
+                val current = when (editing) {
+                    SubEdit.SIZE_MPV -> mpvPercent
+                    SubEdit.VERTICAL -> bottomPercent
+                    else -> exoPercent
+                }
+                val min = if (isSize) SubtitleTuningStore.MIN_SIZE_PERCENT else SubtitleTuningStore.MIN_BOTTOM_PERCENT
+                val max = if (isSize) SubtitleTuningStore.MAX_SIZE_PERCENT else SubtitleTuningStore.MAX_BOTTOM_PERCENT
+                val step = if (isSize) SubtitleTuningStore.SIZE_STEP_PERCENT else SubtitleTuningStore.BOTTOM_STEP_PERCENT
+                val apply: (Int) -> Unit = { pct ->
+                    val value = pct.coerceIn(min, max)
+                    when (editing) {
+                        SubEdit.SIZE_EXO -> vm.setSubtitleScaleExo(value / 100f)
+                        SubEdit.SIZE_MPV -> vm.setSubtitleScaleMpv(value / 100f)
+                        else -> tuning.setBottomPercent(value)
+                    }
+                }
+                panelEditor(close) {
+                    PanelStepper(
+                        value = stringResource(R.string.common_percent, current),
+                        onStep = { d -> apply(current + d * step) },
+                        onReset = { apply(if (isSize) SubtitleTuningStore.DEFAULT_SIZE_PERCENT else SubtitleTuningStore.DEFAULT_BOTTOM_PERCENT) },
+                        onDone = close,
+                    )
+                }
             }
             SubEdit.FONT -> PickerDialog(
                 title = stringResource(R.string.settings_subtitle_font),
                 options = listOf("" to stringResource(R.string.settings_subtitle_default)) + AppFontFamily.entries.map { it.name to subtitleFontFamilyLabel(it) },
-                selected = font?.name.orEmpty(),
-                onSelect = { v -> vm.setSubtitleFont(AppFontFamily.entries.firstOrNull { it.name == v }); close() },
+                selected = if (customFontName != null) "" else font?.name.orEmpty(),
+                onSelect = { v -> tuning.clearCustomFont(); vm.setSubtitleFont(AppFontFamily.entries.firstOrNull { it.name == v }); close() },
                 onDismiss = close,
             )
             SubEdit.POSITION -> PickerDialog(
@@ -2364,11 +2437,26 @@ fun SubtitleStylePage(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     onDone = { hex -> if (hex != null) vm.setSubtitleColor(hex) },
                     onDismiss = close,
                 ) {
-                    Box(Modifier.padding(top = 20.mpx)) { SubtitlePreview(enabled = true, scale = scaleExo, font = font, color = color, position = position, bgOpacity = bgOpacity, height = 110.dp) }
+                    Box(Modifier.padding(top = 20.mpx)) { SubtitlePreview(enabled = true, scale = scaleExo, font = font, color = color, position = position, bgOpacity = bgOpacity, height = 110.dp, bottomPercent = bottomPercent, customFamily = previewFamily) }
                 }
             }
             null -> Unit
         }
+    }
+    if (showFontPicker) {
+        tv.own.owntv.ui.components.StorageBrowser(
+            title = stringResource(R.string.settings_subtitle_external_font_pick),
+            mode = tv.own.owntv.ui.components.BrowseMode.FILE,
+            fileExtensions = setOf("ttf", "otf"),
+            onPick = { file ->
+                showFontPicker = false
+                scope.launch {
+                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tuning.importFont(file) }
+                    if (!ok) android.widget.Toast.makeText(context, fontFailed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showFontPicker = false },
+        )
     }
 }
 
@@ -2381,13 +2469,68 @@ private fun SubStyleRow(title: String, line: String, value: SettingValue, choice
     )
 }
 
+/**
+ * A settings row whose value is a fine percent slider (Custom TV버전01). ◀ ▶ on the remote call
+ * [onStep] with −1 / +1 and OK opens the big stepper in the panel.
+ */
+@Composable
+private fun SubtitleSliderRow(
+    title: String,
+    line: String,
+    percent: Int,
+    range: IntRange,
+    onStep: (Int) -> Unit,
+    onClick: () -> Unit,
+) {
+    val span = (range.last - range.first).coerceAtLeast(1)
+    val fraction = ((percent - range.first).toFloat() / span).coerceIn(0f, 1f)
+    StageSettingRow(
+        icon = OwnTVIcon.SUBTITLE, title = title, desc = line,
+        value = SettingValue.Custom { SubtitleSliderValue(percent = percent, fraction = fraction) },
+        onClick = onClick,
+        onStep = onStep,
+        help = settingHelp(null, title, line, SettingValue.Stepper(stringResource(R.string.common_percent, percent)), pinnable = false),
+    )
+}
+
+/** The slider drawn as a row's value: a thin track with its filled fraction and the % readout. */
+@Composable
+private fun SubtitleSliderValue(percent: Int, fraction: Float) {
+    val accent = tv.own.owntv.ui.theme.stageAccent.accent
+    Row(
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.width(110.dp).height(10.dp).clip(RoundedCornerShape(50))
+                .background(tv.own.owntv.ui.theme.StageColors.Ink.copy(alpha = 0.14f)),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(10.dp)
+                    .clip(RoundedCornerShape(50)).background(accent),
+            )
+        }
+        Text(
+            stringResource(R.string.common_percent, percent),
+            style = tv.own.owntv.ui.theme.stageText(18, 700),
+            color = accent,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A core subtitle scale (multiplier) as the 50–200 percent the fine slider speaks. */
+private fun subSizePercent(scale: Float): Int =
+    kotlin.math.round(scale * 100f).toInt().coerceIn(SubtitleTuningStore.MIN_SIZE_PERCENT, SubtitleTuningStore.MAX_SIZE_PERCENT)
+
 /** ±10% on the background; from "Default" either way adopts the mid value first, so neither is a dead end. */
 private fun stepSubOpacity(current: Int, d: Int): Int =
     if (!SubtitleStyle.hasOpacity(current)) SubtitleStyle.OPACITY_START
     else (current + d * SubtitleStyle.OPACITY_STEP).coerceIn(SubtitleStyle.OPACITY_MIN, SubtitleStyle.OPACITY_MAX)
 
 /** What the subtitle page is editing in the panel or the colour popup. */
-private enum class SubEdit { SIZE_EXO, SIZE_MPV, FONT, COLOR, POSITION, BACKGROUND }
+private enum class SubEdit { SIZE_EXO, SIZE_MPV, VERTICAL, FONT, COLOR, POSITION, BACKGROUND }
 
 @Composable
 private fun subtitleFontFamilyLabel(family: AppFontFamily): String = stringResource(
@@ -2416,6 +2559,9 @@ private fun SubtitlePreview(
     position: SubtitleStyle.Position,
     bgOpacity: Int,
     height: androidx.compose.ui.unit.Dp = 120.dp,
+    /** Custom TV버전01: the fine vertical offset (0–40 %) and an external .ttf/.otf face. */
+    bottomPercent: Int = 0,
+    customFamily: androidx.compose.ui.text.font.FontFamily? = null,
 ) {
     val textColor = if (enabled && SubtitleStyle.hasColor(color)) Color(SubtitleStyle.colorArgb(color)) else Color.White
     val boxColor = if (enabled && SubtitleStyle.hasOpacity(bgOpacity)) {
@@ -2425,19 +2571,21 @@ private fun SubtitlePreview(
     }
     val anchor = if (enabled) position else SubtitleStyle.Position.DEFAULT
     val textScale = if (enabled) scale else SubtitleStyle.SCALE_DEFAULT
+    val shift = if (enabled) height * (bottomPercent.coerceIn(SubtitleTuningStore.MIN_BOTTOM_PERCENT, SubtitleTuningStore.MAX_BOTTOM_PERCENT) / 100f) else 0.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(12.dp))
-            .background(SUB_PREVIEW_BRUSH),
+            .background(SUB_PREVIEW_BRUSH)
+            .padding(top = if (anchor.isTop) shift else 0.dp, bottom = if (anchor.isTop) 0.dp else shift),
         contentAlignment = anchor.alignment(),
     ) {
         Text(
             stringResource(R.string.settings_subtitle_preview_sample),
             style = tv.own.owntv.ui.theme.stageText(29, 400).copy(
                 fontSize = tv.own.owntv.ui.theme.stageText(29, 400).fontSize * textScale,
-                fontFamily = if (enabled && font != null) font.asComposeFamily()
+                fontFamily = if (enabled) customFamily ?: font?.asComposeFamily() ?: tv.own.owntv.ui.theme.stageText(29, 400).fontFamily
                     else tv.own.owntv.ui.theme.stageText(29, 400).fontFamily,
             ),
             color = textColor,

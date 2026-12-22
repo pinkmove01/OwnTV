@@ -2,6 +2,8 @@ package tv.own.owntv.player
 
 import tv.own.owntv.ui.theme.hudOnAccent
 import tv.own.owntv.ui.theme.hudAccent
+import tv.own.owntv.ui.theme.hudGlass
+import tv.own.owntv.ui.theme.hudGlassRim
 import tv.own.owntv.ui.theme.hudShade
 import tv.own.owntv.ui.theme.hudInk
 import androidx.compose.foundation.background
@@ -121,25 +123,28 @@ internal fun CircleButton(icon: OwnTVIcon, size: Int, modifier: Modifier = Modif
     }
 }
 
-/** The transport buttons live in one frosted capsule instead of floating loose over the video. */
+/** The transport buttons live in one frosted capsule instead of floating loose over the video.
+ *  Custom TV버전01: colorless light translucent glass (black 0.24 fill, white 0.16 rim) and a
+ *  slimmer, more compact capsule so less of the picture is covered. */
 @Composable
 internal fun TransportCapsule(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier
-            .clip(RoundedCornerShape(44.dp))
-            .background(hudShade(0.55f))
-            .border(1.dp, hudInk.copy(alpha = 0.10f), RoundedCornerShape(44.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(34.dp))
+            .background(hudGlass(), RoundedCornerShape(34.dp))
+            .border(1.dp, hudGlassRim(), RoundedCornerShape(34.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
             .focusGroup(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         content = content,
     )
 }
 
 /**
  * The dock: one container holding band A (the instrument) over band B (the tools). Same fill and rim
- * as [TransportCapsule] at the dock's own 22 dp radius, so the two read as one material.
+ * as [TransportCapsule] at the dock's own 18 dp radius, so the two read as one material. Custom
+ * TV버전01: colorless light glass and slimmer padding (14 / 8 was 18 / 12).
  */
 @Composable
 internal fun Dock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -147,9 +152,9 @@ internal fun Dock(modifier: Modifier = Modifier, content: @Composable ColumnScop
     // which floats above band A — outside the dock.
     Column(
         modifier
-            .background(hudShade(0.55f), RoundedCornerShape(22.dp))
-            .border(1.dp, hudInk.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .background(hudGlass(), RoundedCornerShape(18.dp))
+            .border(1.dp, hudGlassRim(), RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         content = content,
     )
 }
@@ -157,10 +162,10 @@ internal fun Dock(modifier: Modifier = Modifier, content: @Composable ColumnScop
 /** An end cap of band A: the elapsed or remaining time, in a fixed column so the bar never shifts. */
 @Composable
 internal fun TimeCap(text: String, alignment: Alignment.Horizontal) {
-    Column(Modifier.width(64.dp), horizontalAlignment = alignment) {
+    Column(Modifier.width(56.dp), horizontalAlignment = alignment) {
         Text(
             text,
-            style = tv.own.owntv.ui.theme.stageText(22, 700).copy(textDirection = TextDirection.Content),
+            style = tv.own.owntv.ui.theme.stageText(20, 700).copy(textDirection = TextDirection.Content),
             color = hudInk.copy(alpha = 0.7f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -225,7 +230,7 @@ internal fun GoLivePill(enabled: Boolean, onClick: () -> Unit) {
     StageSurface(
         onClick = onClick,
         radius = 12.dp,
-        modifier = Modifier.width(GO_LIVE_SLOT_DP.dp).heightIn(min = 44.dp),
+        modifier = Modifier.width(GO_LIVE_SLOT_DP.dp).heightIn(min = 38.dp),
         focusStyle = StageFocus.FILLED,
         idle = Modifier.background(Color(0xFFDC3232).copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
         accent = hudFocus(ring = hudInk),
@@ -233,15 +238,15 @@ internal fun GoLivePill(enabled: Boolean, onClick: () -> Unit) {
     ) { focused ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             val tint = if (focused) hudOnAccent else Color.White
-            OwnTVIcon(OwnTVIcon.LIVE_DOT, tint = tint, filled = true, modifier = Modifier.size(16.dp))
-            Text(stringResource(R.string.player_go_live), style = tv.own.owntv.ui.theme.stageText(25, 600), color = tint, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OwnTVIcon(OwnTVIcon.LIVE_DOT, tint = tint, filled = true, modifier = Modifier.size(14.dp))
+            Text(stringResource(R.string.player_go_live), style = tv.own.owntv.ui.theme.stageText(22, 600), color = tint, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 /** Wide enough for the longest translation of "Go live" at the 14-character ceiling, so the pill is
  *  the same size in every language rather than sized by whichever word it happens to hold. */
-private const val GO_LIVE_SLOT_DP = 108
+private const val GO_LIVE_SLOT_DP = 96
 
 /** The label a focused tool grows to show, and the value that follows it (a track count, the speed,
  *  the engine name). Growth is horizontal and in place: because each cluster is anchored to its own
@@ -262,7 +267,7 @@ private fun ExpandingLabel(visible: Boolean, label: String, value: String?, tint
         ) {
             Text(
                 label,
-                style = tv.own.owntv.ui.theme.stageText(25, 600),
+                style = tv.own.owntv.ui.theme.stageText(22, 600),
                 color = tint,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -271,7 +276,7 @@ private fun ExpandingLabel(visible: Boolean, label: String, value: String?, tint
             )
             // The count that overlapped the icon's corner while collapsed reads as plain text here.
             if (value != null) {
-                Text(value, style = tv.own.owntv.ui.theme.stageText(25, 600), color = tint.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(value, style = tv.own.owntv.ui.theme.stageText(22, 600), color = tint.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -285,7 +290,7 @@ internal fun SpeedButton(label: String, active: Boolean, toolLabel: String, onCl
     StageSurface(
         onClick = onClick,
         radius = 12.dp,
-        modifier = Modifier.heightIn(min = 44.dp),
+        modifier = Modifier.heightIn(min = 38.dp),
         // Focus as light: the accent rim, a wash of it and a soft glow, all from the accent that reads over video.
         focusStyle = StageFocus.FX,
         accent = hudFocus(ring = hudAccent),
@@ -295,8 +300,8 @@ internal fun SpeedButton(label: String, active: Boolean, toolLabel: String, onCl
         // rewind/forward buttons, and "1.0x" already says everything the button does. Focused, the
         // word "Speed" joins it so the rate is not the only thing naming the button.
         val tint = if (active) hudAccent else if (focused) hudInk else hudInk.copy(alpha = 0.78f)
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = tv.own.owntv.ui.theme.stageText(25, 600), color = tint, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = tv.own.owntv.ui.theme.stageText(22, 600), color = tint, fontWeight = FontWeight.SemiBold)
             ExpandingLabel(focused, toolLabel, value = null, tint = tint)
         }
     }
@@ -316,14 +321,14 @@ internal fun EngineToggle(label: String, active: Boolean, toolLabel: String, onC
     StageSurface(
         onClick = onClick,
         radius = 12.dp,
-        modifier = Modifier.heightIn(min = 44.dp),
+        modifier = Modifier.heightIn(min = 38.dp),
         // Focus as light: the accent rim, a wash of it and a soft glow, all from the accent that reads over video.
         focusStyle = StageFocus.FX,
         accent = hudFocus(ring = hudAccent),
         contentAlignment = Alignment.Center,
     ) { focused ->
         Row(
-            Modifier.padding(horizontal = 12.dp),
+            Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -331,7 +336,7 @@ internal fun EngineToggle(label: String, active: Boolean, toolLabel: String, onC
             OwnTVIcon(OwnTVIcon.SWAP, tint = tint, filled = true, modifier = Modifier.size(16.dp))
             // The engine name stays the value; focus adds the word for the thing it switches, so the
             // pill reads "EXO Player" rather than leaving MPV/EXO to be guessed at.
-            Text(label, style = tv.own.owntv.ui.theme.stageText(25, 600), color = tint, fontWeight = FontWeight.SemiBold)
+            Text(label, style = tv.own.owntv.ui.theme.stageText(22, 600), color = tint, fontWeight = FontWeight.SemiBold)
             ExpandingLabel(focused, toolLabel, value = null, tint = tint)
         }
     }
@@ -356,18 +361,18 @@ internal fun CtrlButton(
         onClick = onClick,
         onLongClick = onLongClick,
         radius = 12.dp,
-        // A square 44 dp while collapsed; focus lets it grow sideways to fit its label.
-        modifier = Modifier.height(44.dp).widthIn(min = 44.dp),
+        // A square 38 dp while collapsed; focus lets it grow sideways to fit its label.
+        modifier = Modifier.height(38.dp).widthIn(min = 38.dp),
         // Focus as light: the accent rim, a wash of it and a soft glow, all from the accent that reads over video.
         focusStyle = StageFocus.FX,
         accent = hudFocus(ring = hudAccent),
         contentAlignment = Alignment.Center,
     ) { focused ->
-        val pad by animateDpAsState(if (focused) 12.dp else 0.dp, ownTvTween(140), label = "toolPadding")
+        val pad by animateDpAsState(if (focused) 10.dp else 0.dp, ownTvTween(140), label = "toolPadding")
         val tint = if (active) activeTint else if (focused) hudInk else hudInk.copy(alpha = 0.78f)
         Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
-                OwnTVIcon(icon, tint = tint, filled = true, modifier = Modifier.size(22.dp))
+                OwnTVIcon(icon, tint = tint, filled = true, modifier = Modifier.size(20.dp))
                 // Collapsed, the count sits on the icon's corner; expanded it moves inline after the
                 // label instead, where it no longer covers a third of the glyph.
                 if (badge != null && !focused) {

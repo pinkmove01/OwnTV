@@ -112,7 +112,7 @@ class SeriesViewModel(
     private val customCategoryDao: CustomCategoryDao,
     private val seriesSortOrderDao: SeriesSortOrderDao,
     private val metadata: tv.own.owntv.core.metadata.MetadataRepository,
-    private val externalPlayerLauncher: tv.own.owntv.core.player.ExternalPlayerLauncher,
+    private val externalPlayerLauncher: tv.own.owntv.player.TvExternalPlayer,
     private val streamUrlResolver: tv.own.owntv.core.stalker.StreamUrlResolver,
     private val subtitleController: tv.own.owntv.core.subtitles.SubtitleController,
     /** Leaving during the end credits saves the episode as finished. */

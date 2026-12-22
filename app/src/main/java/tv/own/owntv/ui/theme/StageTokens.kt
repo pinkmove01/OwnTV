@@ -197,6 +197,22 @@ fun hudShade(alpha: Float): Color =
 val hudAccent: Color
     @Composable @ReadOnlyComposable
     get() = if (LocalStagePalette.current.isLight) OwnTVTheme.colors.primary else OwnTVTheme.colors.accentOnVideo
+
+/**
+ * Colorless light translucent glass for the player chrome (Custom TV버전01, matching the phone's
+ * 버전05): a quiet black tint with a crisp white hairline rim, no accent colour in the pane itself.
+ * Light theme keeps paper-white panes so the dark ink on them stays readable.
+ */
+@Composable
+@ReadOnlyComposable
+fun hudGlass(alpha: Float = 0.24f): Color =
+    if (LocalStagePalette.current.isLight) Color(244, 247, 245).copy(alpha = (alpha + 0.06f).coerceAtMost(0.92f)) else Color.Black.copy(alpha = alpha)
+
+/** The subtle hairline rim that pairs with [hudGlass]. */
+@Composable
+@ReadOnlyComposable
+fun hudGlassRim(): Color =
+    if (LocalStagePalette.current.isLight) LocalStagePalette.current.text.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.16f)
 val hudOnAccent: Color
     @Composable @ReadOnlyComposable
     get() = if (LocalStagePalette.current.isLight) OwnTVTheme.colors.onPrimary else OwnTVTheme.colors.onAccentOnVideo

@@ -49,7 +49,7 @@ class DownloadsViewModel(
     private val settings: SettingsRepository,
     private val downloadManager: DownloadManager,
     val player: OwnTVPlayer,
-    private val externalPlayerLauncher: tv.own.owntv.core.player.ExternalPlayerLauncher,
+    private val externalPlayerLauncher: tv.own.owntv.player.TvExternalPlayer,
     private val subtitleController: tv.own.owntv.core.subtitles.SubtitleController,
     private val metadata: tv.own.owntv.core.metadata.MetadataRepository,
     tracker: tv.own.owntv.core.download.DownloadActivityTracker,

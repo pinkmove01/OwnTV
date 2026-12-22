@@ -211,6 +211,9 @@ fun PlayerHud(
     // (the EPG data lives in LiveViewModel, not the player). Rendered on the right edge whenever the
     // controls are visible, like the top-bar channel card; informational only, never focusable.
     liveEpgCard: (@Composable () -> Unit)? = null,
+    /** Custom TV버전01: the VOD loading poster is on screen — its spinner already says "loading",
+     *  so the HUD's own buffering spinner/notice stays hidden behind it. */
+    posterShowing: Boolean = false,
     // Now/next lines for the channel-change banner (the playing channel's guide). Null = name only.
     zapGuide: (@Composable () -> Unit)? = null,
     // The channel a CH+/- step moved to. The banner names it at once; the engine's metadata still
@@ -738,23 +741,22 @@ fun PlayerHud(
         RecordingBadge(modifier = Modifier.align(Alignment.TopEnd))
 
         if (controlsVisible) {
-            // Scrims: a FLAT semi-transparent panel behind the controls, feathered to transparent only at
-            // the inner edge. A pure gradient faded out exactly where the chips and the Now/Next text sit,
-            // so those washed out on bright scenes; a hard-edged band would instead draw a visible seam
-            // across the picture. The colour stops give the panel first, then the feather.
-            Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(210.dp)
+            // Custom TV버전01: the top bar and bottom dock carry their own colorless light glass, so
+            // only a slim, soft wash stays behind them — enough to keep white text crisp on a bright
+            // scene without covering much of the picture (was 210/260 dp at 0.68–0.78 black).
+            Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(140.dp)
                 .gradientWash(
                     vertical = true,
-                    0.0f to hudShade(0.72f),
-                    0.5f to hudShade(0.68f),
+                    0.0f to hudShade(0.34f),
+                    0.55f to hudShade(0.22f),
                     1.0f to Color.Transparent,
                 ))
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(260.dp)
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(180.dp)
                 .gradientWash(
                     vertical = true,
                     0.0f to Color.Transparent,
-                    0.45f to hudShade(0.68f),
-                    1.0f to hudShade(0.78f),
+                    0.5f to hudShade(0.22f),
+                    1.0f to hudShade(0.32f),
                 ))
 
             // The active engine (MPV/EXO) leads the mini chips so users can always tell which player is on.
@@ -762,7 +764,7 @@ fun PlayerHud(
             // used to be drawn twice (here and in a floating card below), with the guide stranded on the
             // right edge — that space belongs to the history list now.
             TopBar(
-                player, isLive, listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) }, duration, onBack,
+                player, isLive, listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) }, onBack,
                 modifier = Modifier.align(Alignment.TopStart),
                 below = matchLine,
                 trailing = if (error == null) liveEpgCard else null,
@@ -951,7 +953,7 @@ fun PlayerHud(
             // A provider wait looks like loading, because that is what it is: the channel is queued behind
             // the panel's own countdown and the engine re-asks by itself. The line under the spinner says
             // why nothing is happening yet, so nobody reaches for Retry (or thinks the channel is dead).
-            buffering -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            buffering && !posterShowing -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 OwnTVSpinner(sizeDp = 56)
                 val stalledSince = stalledSinceMs
                 if (providerBackOff == null && stalledSince != null) {

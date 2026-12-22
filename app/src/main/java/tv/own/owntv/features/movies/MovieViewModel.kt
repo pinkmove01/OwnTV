@@ -106,7 +106,7 @@ class MovieViewModel(
     private val contentOrderDao: ContentOrderDao,
     private val customCategoryDao: CustomCategoryDao,
     private val metadata: tv.own.owntv.core.metadata.MetadataRepository,
-    private val externalPlayerLauncher: tv.own.owntv.core.player.ExternalPlayerLauncher,
+    private val externalPlayerLauncher: tv.own.owntv.player.TvExternalPlayer,
     private val streamUrlResolver: tv.own.owntv.core.stalker.StreamUrlResolver,
     private val subtitleController: tv.own.owntv.core.subtitles.SubtitleController,
     /** Leaving during the end credits saves the film as finished. */

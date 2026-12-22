@@ -67,7 +67,7 @@ import tv.own.owntv.core.files.LocalFiles
 import tv.own.owntv.core.files.LocalFileProgressStore
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.core.files.labelRes
-import tv.own.owntv.core.player.ExternalPlayerLauncher
+import tv.own.owntv.player.TvExternalPlayer
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.storage.StorageAccess
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -477,7 +477,7 @@ internal fun FilesScreen(
             )
             StagePopupOption(
                 title = stringResource(R.string.content_epg_external_player),
-                onClick = { menu = null; ExternalPlayerLauncher(context).launchLocal(file) },
+                onClick = { menu = null; TvExternalPlayer(context).launchLocal(file) },
                 leading = { StagePopupIcon(OwnTVIcon.SHARE) },
             )
             StagePopupOption(

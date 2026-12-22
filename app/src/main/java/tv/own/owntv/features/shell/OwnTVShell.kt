@@ -1764,6 +1764,8 @@ fun OwnTVShell(
       }
       if (multiview == null && (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI)) {
         val isFull = playerMode == PlayerMode.FULLSCREEN
+        // Custom TV버전01: whether the VOD loading poster is up (its spinner replaces the HUD's own).
+        val vodPosterState = remember { tv.own.owntv.player.VodPosterState() }
         Box(
             modifier = (if (isFull || inPip) {
                 Modifier.fillMaxSize().background(Color.Black)
@@ -1813,6 +1815,18 @@ fun OwnTVShell(
                     sizeScale = if (isFull) 1f else {
                         (tv.own.owntv.core.player.MiniPlayerSize.fraction(miniSizePct) * 1.5f).coerceIn(0.35f, 0.7f)
                     },
+                )
+            }
+            // Custom TV버전01: a film or episode opens on its poster (large, centred, with a compact
+            // spinner) for ~3 seconds or until the picture arrives, then fades into playback.
+            if (!liveOnExo && isFull && !inPip && (zapSource == MainSection.MOVIES || zapSource == MainSection.SERIES)) {
+                tv.own.owntv.player.VodPosterOverlay(
+                    engine = mpvEngine,
+                    posterUrl = if (zapSource == MainSection.MOVIES) playingMovie?.posterUrl else playingSeries?.posterUrl,
+                    title = (if (zapSource == MainSection.MOVIES) playingMovie?.name else playingSeries?.name).orEmpty(),
+                    enabled = true,
+                    state = vodPosterState,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             // The switch for what is on screen: Live TV's for a channel, films and series' otherwise.
@@ -1893,6 +1907,8 @@ fun OwnTVShell(
                 PlayerHud(
                     player = if (liveOnExo) liveVm.previewEngine else mpvEngine, // HUD drives the active engine
                     onBack = exitPlayer,
+                    // Custom TV버전01: while the VOD loading poster is up, keep the HUD's buffering spinner off it.
+                    posterShowing = vodPosterState.showing,
                     onPip = dockPlayer, // PiP/dock works for live on either engine now
                     onAudioMode = toAudioMode,
                     // The channel-list overlay draws ABOVE the HUD; while it's open the HUD goes inert so
@@ -2335,7 +2351,9 @@ fun OwnTVShell(
         val updateCheckOnStart by settingsRepo.updateCheckOnStart.collectAsStateWithLifecycle(initialValue = false)
         LaunchedEffect(updateCheckOnStart) {
             // Once per launch: a rebuilt shell must not bring the "latest version" card back.
-            if (updateCheckOnStart && !showStartupToast && !shellVm.startupUpdateCheckDone) {
+            // Custom TV build (TV버전01): the automatic startup prompt is switched off — this fork's
+            // version (TV버전01) would otherwise be offered the official release over itself.
+            if (STARTUP_UPDATE_PROMPT_ENABLED && updateCheckOnStart && !showStartupToast && !shellVm.startupUpdateCheckDone) {
                 kotlinx.coroutines.delay(5_000)
                 shellVm.startupUpdateCheckDone = true
                 showStartupToast = true
@@ -2362,6 +2380,10 @@ fun OwnTVShell(
     }
     }
 }
+
+/** Custom TV build (TV버전01): the automatic startup update prompt is off — this fork never asks
+ *  to overwrite itself with the official release. The manual Settings → Check for updates stays. */
+private const val STARTUP_UPDATE_PROMPT_ENABLED = false
 
 /** A goal toast stays this long. */
 private const val GOAL_TOAST_MS = 8_000L

@@ -12,13 +12,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.settings.SubtitleStyle
 import tv.own.owntv.ui.theme.asAndroidTypeface
@@ -271,7 +274,11 @@ fun ExoPreviewSurface(
 @Composable
 private fun StyledSubtitleView(cues: List<androidx.media3.common.text.Cue>, modifier: Modifier = Modifier) {
     val settings = org.koin.compose.koinInject<SettingsRepository>()
-    val styleOn by settings.subtitleStyleEnabled.collectAsStateWithLifecycle(initialValue = false)
+    // Null until the preference flow has emitted once: draw the clean outline style meanwhile instead
+    // of CaptionStyleCompat.DEFAULT's opaque black box (the ~0.1 s black flash fix, Custom TV버전01).
+    val styleOnFlow: Flow<Boolean?> = settings.subtitleStyleEnabled
+    val styleOn by styleOnFlow.collectAsStateWithLifecycle(initialValue = null)
+    val styled = styleOn == true
     // Media3 cues, so this is the ExoPlayer size — both the live ExoPlayer path and the VOD
     // image-subtitle handoff render through here.
     val scale by settings.subtitleScaleExo.collectAsStateWithLifecycle(initialValue = SubtitleStyle.SCALE_DEFAULT)
@@ -279,48 +286,95 @@ private fun StyledSubtitleView(cues: List<androidx.media3.common.text.Cue>, modi
     val colorHex by settings.subtitleColor.collectAsStateWithLifecycle(initialValue = SubtitleStyle.COLOR_DEFAULT)
     val position by settings.subtitlePosition.collectAsStateWithLifecycle(initialValue = SubtitleStyle.Position.DEFAULT)
     val bgOpacity by settings.subtitleBgOpacity.collectAsStateWithLifecycle(initialValue = SubtitleStyle.OPACITY_DEFAULT)
+    // Custom TV버전01: the fine vertical offset slider and the picked .ttf/.otf font.
+    val context = LocalContext.current
+    val tuning = remember(context) { SubtitleTuningStore.get(context) }
+    val bottomPercent by tuning.bottomPercent.collectAsStateWithLifecycle()
+    val customFontName by tuning.fontName.collectAsStateWithLifecycle()
+    val fontRevision by tuning.fontRevision.collectAsStateWithLifecycle()
 
-    val customColor = styleOn && SubtitleStyle.hasColor(colorHex)
-    val customBackground = styleOn && SubtitleStyle.hasOpacity(bgOpacity)
-    val customFont = styleOn && font != null
-    val customPosition = if (styleOn) position else SubtitleStyle.Position.DEFAULT
-    val textScale = if (styleOn) scale else SubtitleStyle.SCALE_DEFAULT
+    val customColor = styled && SubtitleStyle.hasColor(colorHex)
+    val customBackground = styled && SubtitleStyle.hasOpacity(bgOpacity)
+    val subtitleTypeface: android.graphics.Typeface? = remember(styled, font, customFontName, fontRevision) {
+        when {
+            !styled -> null
+            customFontName != null -> tuning.typeface()
+            else -> font?.asAndroidTypeface(context)
+        }
+    }
+    val customFont = subtitleTypeface != null
+    val customPosition = if (styled) position else SubtitleStyle.Position.DEFAULT
+    val textScale = if (styled) scale else SubtitleStyle.SCALE_DEFAULT
+    val shiftPercent = if (styled) {
+        bottomPercent.coerceIn(SubtitleTuningStore.MIN_BOTTOM_PERCENT, SubtitleTuningStore.MAX_BOTTOM_PERCENT)
+    } else {
+        0
+    }
+    val shift = shiftPercent / 100f
+    val bottomFraction = androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION + shift
 
     AndroidView(
         modifier = modifier,
-        factory = { ctx -> androidx.media3.ui.SubtitleView(ctx) },
+        // Clean from the very first frame on: CaptionStyleCompat.DEFAULT paints an opaque black box
+        // behind every cue, which flashed black for ~0.1 s until the saved style arrived.
+        factory = { ctx ->
+            androidx.media3.ui.SubtitleView(ctx).apply {
+                setApplyEmbeddedStyles(true)
+                setStyle(cleanCaptionStyle())
+                setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION)
+                setBottomPaddingFraction(androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+            }
+        },
         update = { view ->
-            val stock = androidx.media3.ui.CaptionStyleCompat.DEFAULT
             if (customColor || customBackground || customFont) {
                 view.setApplyEmbeddedStyles(false)
                 view.setStyle(
                     androidx.media3.ui.CaptionStyleCompat(
-                        if (customColor) SubtitleStyle.colorArgb(colorHex) else stock.foregroundColor,
-                        if (customBackground) SubtitleStyle.backgroundArgb(bgOpacity) else stock.backgroundColor,
+                        if (customColor) SubtitleStyle.colorArgb(colorHex) else android.graphics.Color.WHITE,
+                        if (customBackground) SubtitleStyle.backgroundArgb(bgOpacity) else android.graphics.Color.TRANSPARENT,
                         android.graphics.Color.TRANSPARENT,
                         androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
                         android.graphics.Color.BLACK,
-                        if (customFont) font?.asAndroidTypeface(view.context) else null,
+                        subtitleTypeface,
                     ),
                 )
             } else {
                 view.setApplyEmbeddedStyles(true)
-                view.setStyle(stock)
+                view.setStyle(cleanCaptionStyle())
             }
             view.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * textScale)
+            view.setBottomPaddingFraction(bottomFraction.coerceAtMost(0.9f))
             view.setCues(
-                if (customPosition == SubtitleStyle.Position.DEFAULT) cues else cues.map { anchor(it, customPosition) },
+                if (customPosition == SubtitleStyle.Position.DEFAULT) cues else cues.map { anchor(it, customPosition, shift) },
             )
         },
     )
 }
 
-/** Re-anchor a text cue to one of the six fixed screen positions; bitmap cues pass through as-is. */
+/**
+ * White text with a black outline and no box, instead of [androidx.media3.ui.CaptionStyleCompat]'s
+ * DEFAULT opaque black background: the clean look cues keep while the subtitle style is loading, and
+ * when no background box was asked for.
+ */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun anchor(cue: androidx.media3.common.text.Cue, position: SubtitleStyle.Position): androidx.media3.common.text.Cue {
+private fun cleanCaptionStyle(): androidx.media3.ui.CaptionStyleCompat =
+    androidx.media3.ui.CaptionStyleCompat(
+        android.graphics.Color.WHITE,
+        android.graphics.Color.TRANSPARENT,
+        android.graphics.Color.TRANSPARENT,
+        androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+        android.graphics.Color.BLACK,
+        null,
+    )
+
+/** Re-anchor a text cue to one of the six fixed screen positions (moved further from its edge by
+ *  [shift] — the fine vertical offset), bitmap cues pass through as-is. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun anchor(cue: androidx.media3.common.text.Cue, position: SubtitleStyle.Position, shift: Float = 0f): androidx.media3.common.text.Cue {
     if (cue.bitmap != null) return cue
+    val line = if (position.isTop) SubtitleStyle.lineFraction(position) + shift else SubtitleStyle.lineFraction(position) - shift
     return cue.buildUpon()
-        .setLine(SubtitleStyle.lineFraction(position), androidx.media3.common.text.Cue.LINE_TYPE_FRACTION)
+        .setLine(line, androidx.media3.common.text.Cue.LINE_TYPE_FRACTION)
         .setLineAnchor(
             if (position.isTop) androidx.media3.common.text.Cue.ANCHOR_TYPE_START
             else androidx.media3.common.text.Cue.ANCHOR_TYPE_END,

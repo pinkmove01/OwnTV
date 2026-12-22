@@ -2,18 +2,21 @@ package tv.own.owntv.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
@@ -23,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
+import kotlinx.coroutines.flow.Flow
 import org.koin.compose.koinInject
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.settings.SubtitleStyle
@@ -46,7 +50,12 @@ fun SubtitleOverlay(
     // Subtitle appearance — every option left on its own "Default" (and everything, while the
     // master toggle is off) resolves to the exact look this overlay has always had: white text on a
     // 45%-black box, centred 56dp above the bottom edge.
-    val styleOn by settings.subtitleStyleEnabled.collectAsStateWithLifecycle(initialValue = false)
+    // Null until the preference flow has emitted once: while it is loading, draw the clean no-box
+    // look rather than flashing the stock 45 % black box for a frame (Custom TV버전01 — the phone's
+    // 버전02 fix).
+    val styleOnFlow: Flow<Boolean?> = settings.subtitleStyleEnabled
+    val styleOn by styleOnFlow.collectAsStateWithLifecycle(initialValue = null)
+    val styled = styleOn == true
     // This overlay draws mpv's own subtitle line (polled from the direct render path), so it takes the
     // mpv size — including in the mini player, where sizeScale then shrinks it to the window.
     val scale by settings.subtitleScaleMpv.collectAsStateWithLifecycle(initialValue = SubtitleStyle.SCALE_DEFAULT)
@@ -54,48 +63,75 @@ fun SubtitleOverlay(
     val colorHex by settings.subtitleColor.collectAsStateWithLifecycle(initialValue = SubtitleStyle.COLOR_DEFAULT)
     val position by settings.subtitlePosition.collectAsStateWithLifecycle(initialValue = SubtitleStyle.Position.DEFAULT)
     val bgOpacity by settings.subtitleBgOpacity.collectAsStateWithLifecycle(initialValue = SubtitleStyle.OPACITY_DEFAULT)
+    // Custom TV버전01: the fine vertical offset slider and the picked .ttf/.otf font, shared with
+    // the Media3 SubtitleView through SubtitleTuningStore.
+    val appContext = LocalContext.current.applicationContext
+    val tuning = remember(appContext) { SubtitleTuningStore.get(appContext) }
+    val bottomPercent by tuning.bottomPercent.collectAsStateWithLifecycle()
+    val customFontName by tuning.fontName.collectAsStateWithLifecycle()
+    val fontRevision by tuning.fontRevision.collectAsStateWithLifecycle()
+    val customFamily = remember(customFontName, fontRevision) {
+        if (customFontName != null) tuning.typeface()?.let { FontFamily(it) } else null
+    }
+    val family = when {
+        !styled -> FontFamily.SansSerif
+        customFamily != null -> customFamily
+        else -> font?.asComposeFamily() ?: FontFamily.SansSerif
+    }
     val line = text ?: return
 
-    val textScale = if (styleOn) scale else SubtitleStyle.SCALE_DEFAULT
-    val textColor = if (styleOn && SubtitleStyle.hasColor(colorHex)) Color(SubtitleStyle.colorArgb(colorHex)) else Color.White
-    val boxColor = if (styleOn && SubtitleStyle.hasOpacity(bgOpacity)) {
-        Color(SubtitleStyle.backgroundArgb(bgOpacity))
-    } else {
-        Color.Black.copy(alpha = 0.45f)
+    val textScale = if (styled) scale else SubtitleStyle.SCALE_DEFAULT
+    val textColor = if (styled && SubtitleStyle.hasColor(colorHex)) Color(SubtitleStyle.colorArgb(colorHex)) else Color.White
+    val boxColor = when {
+        styleOn == null -> Color.Transparent
+        styled && SubtitleStyle.hasOpacity(bgOpacity) -> Color(SubtitleStyle.backgroundArgb(bgOpacity))
+        else -> Color.Black.copy(alpha = 0.45f)
     }
-    val anchor = if (styleOn) position else SubtitleStyle.Position.DEFAULT
+    val anchor = if (styled) position else SubtitleStyle.Position.DEFAULT
     // Font customization is UI-only. Subtitles keep their dedicated size control and system family.
     val uiFontCompensation = 1f / LocalUiFontScaleFactor.current
+    val verticalShiftPercent = if (styled) {
+        bottomPercent.coerceIn(SubtitleTuningStore.MIN_BOTTOM_PERCENT, SubtitleTuningStore.MAX_BOTTOM_PERCENT)
+    } else {
+        0
+    }
 
     val alignment = anchor.alignment()
     val textAlign = anchor.textAlign()
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(
-                horizontal = 40.dp * sizeScale,
-                vertical = (if (anchor.isTop) 40.dp else 56.dp) * sizeScale,
-            ),
-        contentAlignment = alignment,
-    ) {
-        Text(
-            text = line,
-            textAlign = textAlign,
-            style = TextStyle(
-                color = textColor,
-                fontSize = (24 * textScale * sizeScale * uiFontCompensation).sp,
-                lineHeight = (30 * textScale * sizeScale * uiFontCompensation).sp,
-                fontFamily = if (styleOn) font?.asComposeFamily() ?: FontFamily.SansSerif else FontFamily.SansSerif,
-                fontWeight = FontWeight.Medium,
-                shadow = Shadow(color = Color.Black, offset = Offset(0f, 2f), blurRadius = 6f),
-                textDirection = if (isRtlSubtitle(line)) TextDirection.Rtl else TextDirection.Ltr,
-            ),
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // The offset is a share of the picture's own height, so it scales with the screen.
+        val shift = maxHeight * (verticalShiftPercent / 100f)
+        val edge = (if (anchor.isTop) 40.dp else 56.dp) * sizeScale
+        Box(
             modifier = Modifier
-                .widthIn(max = 1100.dp * sizeScale)
-                .clip(RoundedCornerShape(8.dp))
-                .background(boxColor)
-                .padding(horizontal = 16.dp * sizeScale, vertical = 6.dp * sizeScale),
-        )
+                .fillMaxSize()
+                .padding(
+                    start = 40.dp * sizeScale,
+                    end = 40.dp * sizeScale,
+                    top = if (anchor.isTop) edge + shift else edge,
+                    bottom = if (anchor.isTop) edge else edge + shift,
+                ),
+            contentAlignment = alignment,
+        ) {
+            Text(
+                text = line,
+                textAlign = textAlign,
+                style = TextStyle(
+                    color = textColor,
+                    fontSize = (24 * textScale * sizeScale * uiFontCompensation).sp,
+                    lineHeight = (30 * textScale * sizeScale * uiFontCompensation).sp,
+                    fontFamily = family,
+                    fontWeight = FontWeight.Medium,
+                    shadow = Shadow(color = Color.Black, offset = Offset(0f, 2f), blurRadius = 6f),
+                    textDirection = if (isRtlSubtitle(line)) TextDirection.Rtl else TextDirection.Ltr,
+                ),
+                modifier = Modifier
+                    .widthIn(max = 1100.dp * sizeScale)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(boxColor)
+                    .padding(horizontal = 16.dp * sizeScale, vertical = 6.dp * sizeScale),
+            )
+        }
     }
 }
 

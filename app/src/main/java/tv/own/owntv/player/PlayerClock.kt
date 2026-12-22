@@ -1,5 +1,7 @@
 package tv.own.owntv.player
 
+import tv.own.owntv.ui.theme.hudGlass
+import tv.own.owntv.ui.theme.hudGlassRim
 import tv.own.owntv.ui.theme.hudShade
 import tv.own.owntv.ui.theme.hudInk
 import androidx.compose.foundation.background
@@ -59,9 +61,9 @@ internal fun PlayerClock(watchingMs: Long?, modifier: Modifier = Modifier) {
     Row(
         modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(hudShade(0.38f))
-            .border(1.dp, hudInk.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .background(hudGlass(0.20f))
+            .border(1.dp, hudGlassRim(), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

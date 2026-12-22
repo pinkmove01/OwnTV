@@ -1,3 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Custom TV build (TV버전01): fine subtitle tuning in Settings → Subtitle appearance — the
+         external .ttf/.otf font picker and the vertical position slider. The pinned core strings
+         have no Korean entries for these rows, so they live in the app module; Korean-only on purpose. -->
+    <string name="settings_subtitle_external_font" tools:ignore="MissingTranslation">외부 글꼴 (.ttf / .otf)</string>
+    <string name="settings_subtitle_external_font_desc" tools:ignore="MissingTranslation">기기에 있는 .ttf 또는 .otf 글꼴 파일을 불러와 자막에 적용합니다.</string>
+    <string name="settings_subtitle_external_font_pick" tools:ignore="MissingTranslation">자막 글꼴 파일 선택</string>
+    <string name="settings_subtitle_external_font_none" tools:ignore="MissingTranslation">기본값</string>
+    <string name="settings_subtitle_external_font_clear" tools:ignore="MissingTranslation">외부 글꼴 지우기</string>
+    <string name="settings_subtitle_external_font_clear_desc" tools:ignore="MissingTranslation">불러온 글꼴 파일을 지우고 기본/내장 글꼴로 돌아갑니다.</string>
+    <string name="settings_subtitle_external_font_failed" tools:ignore="MissingTranslation">글꼴 파일을 불러오지 못했습니다.</string>
+    <string name="settings_subtitle_vertical_position" tools:ignore="MissingTranslation">자막 위아래 위치</string>
+    <string name="settings_subtitle_vertical_position_desc" tools:ignore="MissingTranslation">화면 가장자리에서 자막을 띄우는 높이입니다. 0%가 가장 아래입니다.</string>
 </resources>

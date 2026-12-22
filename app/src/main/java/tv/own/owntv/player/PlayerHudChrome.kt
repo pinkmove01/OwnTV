@@ -1,6 +1,8 @@
 package tv.own.owntv.player
 
 import tv.own.owntv.ui.theme.hudAccent
+import tv.own.owntv.ui.theme.hudGlass
+import tv.own.owntv.ui.theme.hudGlassRim
 import tv.own.owntv.ui.theme.hudShade
 import tv.own.owntv.ui.theme.hudInk
 import androidx.compose.animation.core.Animatable
@@ -11,6 +13,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,7 +70,7 @@ import tv.own.owntv.ui.theme.animationsOn
 
 @Composable
 internal fun TopBar(
-    player: PlaybackEngine, isLive: Boolean, chips: List<String>, duration: Long,
+    player: PlaybackEngine, isLive: Boolean, chips: List<String>,
     onBack: () -> Unit, modifier: Modifier = Modifier,
     // Live only: the Now/Next guide, rendered at the far end of the same strip.
     trailing: (@Composable () -> Unit)? = null,
@@ -83,36 +86,44 @@ internal fun TopBar(
         ?: meta.episodeNumber?.let { stringResource(R.string.player_episode_number, it) }
         ?: ""
     val localizedSubtitle = meta.localizedSubtitle()
-    // Films and series: the title art in place of the name, once it has arrived and loaded.
-    val titleArt = meta.titleLogoUrl.takeUnless { isLive }
+    // Films and series: the title art (TMDB logo), centred in the top bar with the Korean title
+    // small underneath (Custom TV버전01). Live keeps its channel identity on the left.
+    val titleArt = meta.titleLogoUrl.takeUnless { isLive }?.takeIf { it.isNotBlank() }
     var titleArtFailed by remember(titleArt) { mutableStateOf(false) }
-    val showTitleArt = titleArt != null && !titleArtFailed
-    // An episode carries its show's name as the subtitle; a film's name is the title.
-    val episode = meta.seasonNumber != null || meta.episodeNumber != null
-    val res by player.videoRes.collectAsStateWithLifecycle()
-    val ultraHdBadge = !isLive && isUltraHd(res)
-    val vodSubtitle = if (isLive) {
-        meta.subtitle
-    } else {
-        buildList {
-            localizedSubtitle?.takeIf { it.isNotBlank() && !(showTitleArt && episode) }?.let(::add)
-            meta.seasonNumber?.let { add(stringResource(R.string.player_season_number, it)) }
-        }.joinToString(stringResource(R.string.content_metadata_separator)).ifBlank { null }
+    // The Korean title caption under the logo: the film's name, or for an episode the show, its
+    // episode label and the episode's own name.
+    val seasonNumber = meta.seasonNumber
+    val episodeNumber = meta.episodeNumber
+    val episodeLabel = when {
+        seasonNumber != null && episodeNumber != null -> stringResource(R.string.content_season_episode, seasonNumber, episodeNumber)
+        episodeNumber != null -> stringResource(R.string.player_episode_number, episodeNumber)
+        else -> null
     }
-    Row(modifier = modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.Top) {
-      // Left half. Equal weight to the right half, so [centre] sits on the real midpoint of the screen
-      // rather than the midpoint of whatever space the title happened to leave over.
+    val separator = stringResource(R.string.player_metadata_separator)
+    val vodShort = listOfNotNull(localizedSubtitle?.takeIf { it.isNotBlank() }, episodeLabel)
+        .joinToString(separator).ifBlank { null }
+    val vodCaption = listOfNotNull(localizedSubtitle?.takeIf { it.isNotBlank() }, episodeLabel, displayTitle.takeIf { it.isNotBlank() })
+        .joinToString(separator).ifBlank { displayTitle }
+    // Custom TV버전01: the player chrome is colorless light translucent glass with slimmer padding.
+    Box(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 20.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(hudGlass())
+            .border(1.dp, hudGlassRim(), RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      // Left third. Equal weight to the right third, so the centre block sits on the real midpoint of
+      // the screen rather than the midpoint of whatever space the two sides happened to leave over.
       Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-        CircleButton(OwnTVIcon.BACK, size = 40, onClick = onBack)
-        Spacer(Modifier.width(14.dp))
+        CircleButton(OwnTVIcon.BACK, size = 36, onClick = onBack)
         // Live: the channel logo sits with the channel NAME (identity), not with the programme — so the
         // whole "which channel am I on" group reads as one unit however wide the TV is.
         if (isLive) {
-            ChannelLogo(meta.logoUrl, displayTitle, size = 46)
-            Spacer(Modifier.width(14.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            val chipRow: @Composable () -> Unit = {
+            Spacer(Modifier.width(12.dp))
+            ChannelLogo(meta.logoUrl, displayTitle, size = 40)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 // One line: a chip that does not fit is left out whole. In a Row the last one was
                 // squeezed instead and broke mid-word ("STERE" / "O") when a long channel's chips
                 // outgrew the left half.
@@ -121,28 +132,18 @@ internal fun TopBar(
                     itemVerticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (ultraHdBadge) res?.let { UltraHdBadge(it) }
-                    val durMin = (duration / 60000)
                     val parts = buildList {
                         meta.year?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        if (!isLive && durMin > 0) add(stringResource(R.string.player_duration_minutes, durMin))
-                        // aspect · resolution · fps · audio — 4K already stands in its badge
-                        addAll(if (ultraHdBadge) chips.filterNot { it == res } else chips)
+                        addAll(chips)
                     }
                     parts.forEachIndexed { i, label ->
                         // The dot travels with the chip after it, so a dropped chip never leaves one behind.
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (i > 0) Box(Modifier.size(3.dp).clip(CircleShape).background(hudInk.copy(alpha = 0.3f)))
-                            Text(label, style = tv.own.owntv.ui.theme.stageText(22, 700), color = hudInk.copy(alpha = 0.5f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            Text(label, style = tv.own.owntv.ui.theme.stageText(20, 700), color = hudInk.copy(alpha = 0.5f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    // The LIVE badge has left the top bar: live status belongs beside the timeline that
-                    // describes it, so it is now the stateful badge at the right end of the dock's band A.
                 }
-            }
-            // Live stacks the technical chips ABOVE the channel name; VOD keeps title-then-chips.
-            if (isLive) {
-                chipRow()
                 Spacer(Modifier.height(2.dp))
                 // Channel number ahead of the name — this is where you look to learn the number of a
                 // channel you arrived at by zapping. meta.subtitle carries it ("#123") only while the
@@ -151,7 +152,7 @@ internal fun TopBar(
                     meta.subtitle?.takeIf { it.isNotBlank() }?.let {
                         Text(
                             it,
-                            style = tv.own.owntv.ui.theme.stageText(32, 600),
+                            style = tv.own.owntv.ui.theme.stageText(30, 600),
                             color = hudInk.copy(alpha = 0.45f),
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -159,51 +160,95 @@ internal fun TopBar(
                         )
                         Spacer(Modifier.width(10.dp))
                     }
-                    Text(displayTitle, style = tv.own.owntv.ui.theme.stageText(32, 600), color = hudInk, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(displayTitle, style = tv.own.owntv.ui.theme.stageText(30, 600), color = hudInk, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 below?.invoke()
-            } else {
-                if (showTitleArt && titleArt != null) {
-                    tv.own.owntv.ui.stage.StageTitleArt(
-                        url = titleArt,
-                        contentDescription = if (episode) meta.subtitle else displayTitle,
-                        onFailed = { titleArtFailed = true },
-                        modifier = Modifier.padding(bottom = 4.dp).widthIn(max = 420.dp).fillMaxWidth().height(72.dp),
-                    )
-                }
-                vodSubtitle?.let {
-                    Text(it, style = tv.own.owntv.ui.theme.stageText(22, 700), color = hudInk.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                // A film's art is its name; an episode keeps its own name under the show's art.
-                if (!showTitleArt || episode) {
-                    Text(displayTitle, style = tv.own.owntv.ui.theme.stageText(32, 600), color = hudInk, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.height(2.dp))
-                chipRow()
             }
         }
-      } // end left half
-      if (centre != null) {
-          Spacer(Modifier.width(20.dp))
-          centre()
-          Spacer(Modifier.width(20.dp))
+      } // end left third
+      // Centre: live keeps the clock; a film or episode shows its title logo (or clean title) here.
+      if (isLive) {
+          if (centre != null) {
+              Spacer(Modifier.width(20.dp))
+              centre()
+              Spacer(Modifier.width(20.dp))
+          }
+      } else {
+          Spacer(Modifier.width(16.dp))
+          VodTopTitle(
+              title = displayTitle,
+              caption = vodCaption,
+              shortCaption = vodShort,
+              titleArt = titleArt,
+              titleArtFailed = titleArtFailed,
+              onTitleArtFailed = { titleArtFailed = true },
+          )
+          Spacer(Modifier.width(16.dp))
       }
-      // Right half, pushed to the far edge. Same weight as the left, hence the true centring above.
-      Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Top) {
+      // Right third, pushed to the far edge. Same weight as the left, hence the true centring above.
+      Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
           if (trailing != null) trailing()
       }
     }
+    }
 }
 
-/** The 4K badge of a film or episode: the engine's own resolution label, on gold. */
+/**
+ * The VOD title at the top centre (Custom TV버전01): the TMDB title logo when there is one, with
+ * the Korean title in small subtle text right beneath it; with no logo (or one that fails to load)
+ * the clean text title on its own. The technical engine / resolution line and the 4K badge are gone.
+ */
 @Composable
-private fun UltraHdBadge(label: String) {
-    Text(
-        label,
-        style = tv.own.owntv.ui.theme.stageText(18, 800),
-        color = Color(0xFF1A1300),
-        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFE2B23C)).padding(horizontal = 8.dp, vertical = 1.dp),
-    )
+private fun VodTopTitle(
+    title: String,
+    caption: String,
+    shortCaption: String?,
+    titleArt: String?,
+    titleArtFailed: Boolean,
+    onTitleArtFailed: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (titleArt != null && !titleArtFailed) {
+            Box(Modifier.width(300.dp).height(60.dp), contentAlignment = Alignment.Center) {
+                tv.own.owntv.ui.stage.StageTitleArt(
+                    url = titleArt,
+                    contentDescription = caption.ifBlank { title },
+                    onFailed = onTitleArtFailed,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (caption.isNotBlank()) {
+                Text(
+                    caption,
+                    style = tv.own.owntv.ui.theme.stageText(22, 600),
+                    color = hudInk.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        } else {
+            Text(
+                title,
+                style = tv.own.owntv.ui.theme.stageText(30, 700),
+                color = hudInk,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            shortCaption?.let {
+                Text(
+                    it,
+                    style = tv.own.owntv.ui.theme.stageText(22, 600),
+                    color = hudInk.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
 }
 
 /** The channel logo tile, falling back to the first letters of the channel name. */
@@ -343,19 +388,19 @@ internal fun CenterControls(
             Spacer(Modifier.height(12.dp))
         }
         TransportCapsule {
-            if (nav.hasPrev) CircleButton(OwnTVIcon.SKIP_PREVIOUS, size = 44) { player.previous() }
+            if (nav.hasPrev) CircleButton(OwnTVIcon.SKIP_PREVIOUS, size = 40) { player.previous() }
             when {
-                rewindMode -> CircleButton(OwnTVIcon.REWIND, size = 44) { onRewindLive() } // step back into the archive
-                !isLive -> CircleButton(OwnTVIcon.REWIND, size = 44) { player.seekBy(-seekStep) }
+                rewindMode -> CircleButton(OwnTVIcon.REWIND, size = 40) { onRewindLive() } // step back into the archive
+                !isLive -> CircleButton(OwnTVIcon.REWIND, size = 40) { player.seekBy(-seekStep) }
             }
-            CircleButton(if (isPlaying) OwnTVIcon.PAUSE else OwnTVIcon.PLAY, size = 64, primary = true, modifier = Modifier.focusRequester(playFocus)) { player.togglePlayPause() }
+            CircleButton(if (isPlaying) OwnTVIcon.PAUSE else OwnTVIcon.PLAY, size = 56, primary = true, modifier = Modifier.focusRequester(playFocus)) { player.togglePlayPause() }
             when {
-                rewindMode && timeshifting -> CircleButton(OwnTVIcon.FORWARD, size = 44) { onForwardLive?.invoke() } // toward live
-                !isLive && !rewindMode -> CircleButton(OwnTVIcon.FORWARD, size = 44) { player.seekBy(seekStep) }
+                rewindMode && timeshifting -> CircleButton(OwnTVIcon.FORWARD, size = 40) { onForwardLive?.invoke() } // toward live
+                !isLive && !rewindMode -> CircleButton(OwnTVIcon.FORWARD, size = 40) { player.seekBy(seekStep) }
             }
             // "Go to live" is no longer a transport button: it is the Go Live pill at the head of the
             // dock's left cluster, beside the timeline it acts on.
-            if (nav.hasNext) CircleButton(OwnTVIcon.SKIP_NEXT, size = 44) { player.next() }
+            if (nav.hasNext) CircleButton(OwnTVIcon.SKIP_NEXT, size = 40) { player.next() }
         }
     }
 }

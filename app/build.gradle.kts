@@ -47,15 +47,12 @@ android {
         applicationId = "tv.own.owntv"
         minSdk = 26
         targetSdk = 36
-        // CI injects these from the git tag (see .github/workflows/android.yml) so releases never
-        // need a manual edit here. The fallbacks are only used for local/debug builds — pinned HIGH
-        // (99999, mirroring versionName 99.99.99) so a local/debug APK is always "newer" than any
-        // published release and installs straight over it (no INSTALL_FAILED_VERSION_DOWNGRADE).
-        versionCode = (System.getenv("VERSION_CODE") ?: "99999").toInt()
-        // CI injects VERSION_NAME from the git tag for releases. The fallback is only ever used by
-        // LOCAL builds (i.e. debug), so we pin it to 99.99.99 — that way a dev build is always "newer"
-        // than any published release and the in-app updater never offers an "update" while developing.
-        versionName = System.getenv("VERSION_NAME") ?: "99.99.99"
+        // Custom TV build (TV버전01): the CB workflow builds the standard debug variant without
+        // VERSION_CODE / VERSION_NAME, so these fallbacks are what the APK carries: versionCode
+        // 100001 installs straight over the old debug build (99999) and over official v5.2.3 (50203).
+        // CI still injects VERSION_CODE / VERSION_NAME from the git tag for official release builds.
+        versionCode = (System.getenv("VERSION_CODE") ?: "100001").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "TV버전01"
 
         // Opt-in local diagnostic APKs keep the rolling playback trace enabled even when they are
         // release-signed (so they can update an installed production build without changing its data).

@@ -21,7 +21,7 @@ import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.database.entity.RecordingRuleEntity
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.model.RecordingStatus
-import tv.own.owntv.core.player.ExternalPlayerLauncher
+import tv.own.owntv.player.TvExternalPlayer
 import tv.own.owntv.core.recording.RecordingManager
 import tv.own.owntv.core.recording.SeriesRecording
 import tv.own.owntv.core.settings.SettingsRepository
@@ -48,7 +48,7 @@ class RecordingsViewModel(
     private val settings: SettingsRepository,
     private val recordings: RecordingManager,
     val player: OwnTVPlayer,
-    private val externalPlayerLauncher: ExternalPlayerLauncher,
+    private val externalPlayerLauncher: TvExternalPlayer,
     private val channelDao: ChannelDao,
     private val customize: CustomizationStore,
     private val playingFiles: PlayingFileCategory,
