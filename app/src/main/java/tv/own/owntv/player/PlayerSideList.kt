@@ -147,10 +147,11 @@ internal fun rememberMovieSideItems(movieVm: MovieViewModel, movie: MovieEntity?
     val state = loaded
     if (state == null) return false to emptyList()
     return true to state.second.map { m ->
+        val year = m.year
         PlayerSideItem(
             id = m.id,
             kind = PlayerSideKind.MOVIE,
-            title = if (m.year != null) stringResource(R.string.player_side_movie_title, m.name, m.year) else m.name,
+            title = if (year != null) stringResource(R.string.player_side_movie_title, m.name, year) else m.name,
             detail = null,
             posterUrl = m.posterUrl,
         )
