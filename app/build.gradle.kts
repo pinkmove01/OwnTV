@@ -47,13 +47,13 @@ android {
         applicationId = "tv.own.owntv"
         minSdk = 26
         targetSdk = 36
-        // Custom TV build (TV버전04): the CB workflow builds the standard debug variant without
+        // Custom TV build (TV버전05): the CB workflow builds the standard debug variant without
         // VERSION_CODE / VERSION_NAME, so these fallbacks are what the APK carries: versionCode
-        // 100004 installs straight over TV버전03 (100003), TV버전02 (100002), TV버전01 (100001),
-        // the old debug build (99999) and official v5.2.3 (50203).
+        // 100005 installs straight over TV버전04 (100004), TV버전03 (100003), TV버전02 (100002),
+        // TV버전01 (100001), the old debug build (99999) and official v5.2.3 (50203).
         // CI still injects VERSION_CODE / VERSION_NAME from the git tag for official release builds.
-        versionCode = (System.getenv("VERSION_CODE") ?: "100004").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "TV버전04"
+        versionCode = (System.getenv("VERSION_CODE") ?: "100005").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "TV버전05"
 
         // Opt-in local diagnostic APKs keep the rolling playback trace enabled even when they are
         // release-signed (so they can update an installed production build without changing its data).

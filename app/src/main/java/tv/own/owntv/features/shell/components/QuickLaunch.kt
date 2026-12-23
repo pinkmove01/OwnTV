@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,34 +63,26 @@ import java.util.concurrent.ConcurrentHashMap
 import androidx.activity.compose.BackHandler
 
 /*
- * Custom TV버전03: the bottom bar's 5 quick-launch slots, at the owner's request
- * ("그냥 저길 누르면 어플선택하게 만들어줘 5칸정도더 만들어서 선택한 이미지만 나오게하고 누르면 해당어플
- *  실행되게 설정에서+ 칸만 만들면 되는거 아닌가?"), the owner's Mobile 버전15/16 feature brought to
- * the television with D-pad navigation.
+ * Custom TV버전03: the 5 quick-launch slots, at the owner's request; Custom TV버전05: moved to a
+ * compact horizontal row in the top-right cluster (next to the clock) and the 5-slot cap removed
+ * ("5칸 아니고 무제한 넣을수 있게") — the `+` chip is always at the end and any number of apps can
+ * be added. The row scrolls sideways and is capped in width so it never reaches the clock.
  *
- * Up to [MaxQuickSlots] chosen apps sit at the right end of the bottom pill where TV버전02 had the
- * single 타이젠튜브 button, each drawn as ONLY its real launcher/leanback icon inside a small glass
- * chip (Custom TV버전04: the launcher icon is drawn at 42 mpx — the same diameter as the 42 mpx
- * lightning (⚡) profile avatar beside the cluster — so YouTube, TizenTube etc. match it in size;
- * the `+` and placeholder glyphs are scaled up with it). OK launches the app straight away
- * (Korean toast when it was uninstalled); a long press opens
- * the 1~5 slot manager ([QuickLaunchSheet], 변경 / 삭제 / 추가). While fewer than five are chosen a
- * `+` chip sits right beside them and opens the app picker for the next slot. The ordered package
- * list lives in SharedPreferences and is shared by the bar, the sheet and the Settings row through
- * [QuickLaunchStore].
+ * Each slot draws ONLY its real launcher/leanback icon inside a small glass chip. OK launches the
+ * app straight away (Korean toast when it was uninstalled); a long press opens the slot manager
+ * ([QuickLaunchSheet], 변경 / 삭제 / 추가). The `+` chip opens the app picker for the next slot. The
+ * ordered package list lives in SharedPreferences and is shared by the row, the sheet and the
+ * Settings row through [QuickLaunchStore].
  */
 
 /** Where the ordered quick-launch packages are kept. Empty until the user picks. */
 private const val QuickLaunchPrefsName = "owntv_quick_launch"
 private const val QuickLaunchSlotsKey = "slot_packages_v15"
 
-/** How many app slots the bottom bar can hold. */
-internal const val MaxQuickSlots = 5
-
 /**
  * The ordered quick-launch package list, shared by every reader so a change in the manager sheet
- * (or Settings) redraws the bottom bar at once. Persisted as a newline-joined string so the slot
- * order is kept.
+ * (or Settings) redraws the row at once. Persisted as a newline-joined string so the slot order is
+ * kept. Custom TV버전05: no cap — as many apps as the user picks.
  */
 object QuickLaunchStore {
     var slots: List<String> by mutableStateOf(emptyList())
@@ -103,9 +98,9 @@ object QuickLaunchStore {
         slots = decode(raw)
     }
 
-    /** Saves [next] (blanks dropped, duplicates and extras beyond five dropped) and notifies readers. */
+    /** Saves [next] (blanks dropped, duplicates dropped) and notifies readers. Unlimited length. */
     fun update(context: Context, next: List<String>) {
-        val clean = next.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MaxQuickSlots)
+        val clean = next.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         loaded = true
         slots = clean
         prefs(context).edit().putString(QuickLaunchSlotsKey, clean.joinToString("\n")).apply()
@@ -119,7 +114,6 @@ object QuickLaunchStore {
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
             ?.distinct()
-            ?.take(MaxQuickSlots)
             ?: emptyList()
 }
 
@@ -184,25 +178,61 @@ internal fun rememberQuickIcon(pkg: String): ImageBitmap? {
 }
 
 /**
- * One chosen app chip on the bottom bar: its real launcher icon only, inside the bar's translucent
- * cell shape. OK launches; a long press opens the 1~5 slot manager.
+ * Custom TV버전05: the quick-launch row in the top-right cluster — next to the clock, where the
+ * owner's tablet keeps its app chips ("앱아이콘도 여기에 만들고"). The chosen apps as their real
+ * launcher icons, then the `+` chip (always present: unlimited slots). The row scrolls sideways
+ * and is capped in width ([QuickLaunchRowMaxWidth]) so a long row never reaches the clock; chips
+ * are focusable so the D-pad walks them and OK launches the app, a long press edits the slots.
  */
 @Composable
-internal fun QuickLaunchSlotChip(
+fun QuickLaunchTopRow(
+    onAdd: (Int) -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val slots = rememberQuickSlots()
+    val scroll = rememberScrollState()
+    Row(
+        modifier
+            .widthIn(max = QuickLaunchRowMaxWidth)
+            .horizontalScroll(scroll),
+        horizontalArrangement = Arrangement.spacedBy(6.mpx),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        slots.forEach { pkg ->
+            QuickLaunchTopChip(
+                pkg = pkg,
+                onLaunch = { launchQuickApp(context, pkg) },
+                onLongPress = onEdit,
+            )
+        }
+        QuickLaunchTopAddChip(
+            onClick = { onAdd(slots.size) },
+            onLongPress = onEdit,
+        )
+    }
+}
+
+/** The top-right row's widest point: past this the chips scroll sideways instead of reaching the clock. */
+private val QuickLaunchRowMaxWidth = 420.mpx
+
+/** One chosen app in the top-right row: its real launcher icon only, inside a small glass chip. */
+@Composable
+private fun QuickLaunchTopChip(
     pkg: String,
     onLaunch: () -> Unit,
     onLongPress: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val palette = LocalStagePalette.current
-    val shape = RoundedCornerShape(18.mpx)
+    val shape = RoundedCornerShape(15.mpx)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val icon = rememberQuickIcon(pkg)
     val label = rememberAppLabel(pkg) ?: pkg
     Box(
-        modifier
-            .size(56.mpx)
+        Modifier
+            .size(46.mpx)
             .clip(shape)
             .then(
                 if (focused) Modifier.background(palette.ink.copy(alpha = if (palette.isLight) 0.14f else 0.24f), shape)
@@ -223,32 +253,28 @@ internal fun QuickLaunchSlotChip(
                 bitmap = icon,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                // Custom TV버전04: 42 mpx — the same diameter as the 42 mpx ⚡ profile avatar beside
-                // the quick-launch cluster (was 38 mpx).
-                modifier = Modifier.size(42.mpx).clip(RoundedCornerShape(11.mpx)),
+                modifier = Modifier.size(36.mpx).clip(RoundedCornerShape(10.mpx)),
             )
         } else {
-            // Placeholder / still-loading glyph, scaled up with the 42 mpx icon.
-            OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(30.mpx))
+            OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(26.mpx))
         }
     }
 }
 
-/** The `+` chip: opens the installed-app picker for the next empty slot (a long press edits slots). */
+/** The `+` chip at the end of the row: opens the app picker for the next slot (always shown). */
 @Composable
-internal fun QuickLaunchAddChip(
+private fun QuickLaunchTopAddChip(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val palette = LocalStagePalette.current
-    val shape = RoundedCornerShape(18.mpx)
+    val shape = RoundedCornerShape(15.mpx)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val description = stringResource(R.string.app_quicklaunch_add)
     Box(
-        modifier
-            .size(56.mpx)
+        Modifier
+            .size(46.mpx)
             .clip(shape)
             .then(
                 if (focused) Modifier.background(palette.ink.copy(alpha = if (palette.isLight) 0.14f else 0.24f), shape)
@@ -264,8 +290,7 @@ internal fun QuickLaunchAddChip(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        // Custom TV버전04: the `+` glyph scaled up with the 42 mpx app icons (was 26 mpx).
-        OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(30.mpx))
+        OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(24.mpx))
     }
 }
 
@@ -342,9 +367,10 @@ private fun loadLauncherApps(context: Context): List<LauncherApp> {
  * Settings → 레이아웃 → 빠른 실행 앱.
  *
  * [initialPickSlot] opens straight onto the installed-app picker for that slot; null opens the
- * slot manager (slots 1–5: 변경 / 삭제 buttons, and a `+` row for an empty slot). Fully D-pad
- * navigable: rows are focusable Stage popup options/buttons; Back steps back from the picker to
- * the manager (or closes from the manager).
+ * slot manager (every chosen slot with 변경 / 삭제 buttons, and a `+` row at the end to add another
+ * — Custom TV버전05: no cap on how many slots there are). Fully D-pad navigable: rows are focusable
+ * Stage popup options/buttons; Back steps back from the picker to the manager (or closes from the
+ * manager).
  */
 @Composable
 fun QuickLaunchSheet(
@@ -369,7 +395,7 @@ fun QuickLaunchSheet(
     val hintLabel = stringResource(R.string.app_quicklaunch_hint)
 
     val fromBar = remember { initialPickSlot != null }
-    var pickingSlot by remember { mutableStateOf(initialPickSlot?.takeIf { it in 0 until MaxQuickSlots }) }
+    var pickingSlot by remember { mutableStateOf(initialPickSlot?.takeIf { it >= 0 }) }
     var apps by remember { mutableStateOf<List<LauncherApp>?>(null) }
     var query by remember { mutableStateOf("") }
 
@@ -464,11 +490,13 @@ fun QuickLaunchSheet(
             }
         } else {
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                items(MaxQuickSlots) { index ->
+                // Custom TV버전05: every chosen slot, then one `+` row at the end that picks the next
+                // app — the list is no longer capped at five.
+                items(slots.size + 1) { index ->
                     val pkg = slots.getOrNull(index)
                     if (pkg == null) {
                         StagePopupOption(
-                            title = stringResource(R.string.app_quicklaunch_slot_empty, index + 1),
+                            title = stringResource(R.string.app_quicklaunch_add),
                             onClick = { pickingSlot = index; query = "" },
                             leading = { _ ->
                                 Box(

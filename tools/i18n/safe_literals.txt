@@ -1129,6 +1129,7 @@
 1	technical	app/src/main/java/tv/own/owntv/player/PlayerHudControls.kt	liveDotAlpha
 1	technical	app/src/main/java/tv/own/owntv/player/PlayerHudControls.kt	toolPadding
 1	technical	app/src/main/java/tv/own/owntv/player/PlayerHudDialogs.kt	\0
+1	locale	app/src/main/java/tv/own/owntv/player/PlayerSideList.kt	tnum
 1	technical	app/src/main/java/tv/own/owntv/player/RecordingBadge.kt	rec
 1	technical	app/src/main/java/tv/own/owntv/player/RecordingBadge.kt	recPulse
 1	file-path	app/src/main/java/tv/own/owntv/player/SubtitleTuningStore.kt	custom_subtitle_font.ttf

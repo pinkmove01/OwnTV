@@ -530,7 +530,13 @@ internal fun BottomBar(
                 // condition; only the sequence is shared, which is what makes this bar and the
                 // phone's read alike. The `when` is exhaustive, so a control added to the shared
                 // list cannot be silently missing here.
-                PlayerControl.clusterFor(tv = true, cluster = ControlCluster.MEDIA).forEach { control ->
+                // Custom TV버전05: the owner's bar now matches the phone's (work/owntv-mobile
+                // ToolBar) — only the subtitles and audio-track buttons stay in the media cluster.
+                // The rest (go live, volume, speed, favourite, catch-up, previous channel, other
+                // channels, sources) are gone from the bottom bar.
+                PlayerControl.clusterFor(tv = true, cluster = ControlCluster.MEDIA)
+                    .filter { it == PlayerControl.SUBTITLES || it == PlayerControl.AUDIO }
+                    .forEach { control ->
                     when (control) {
                         // Go Live leads the media cluster, but only while there is actually a live
                         // edge to go back to: at the edge it is absent and the tools sit flush left,
@@ -545,9 +551,9 @@ internal fun BottomBar(
                         PlayerControl.SPEED ->
                             SpeedButton(label = speedLabel, active = speedLabel != stringResource(R.string.player_speed_normal_short), toolLabel = stringResource(R.string.player_tool_speed)) { onOpenDialog(HudDialog.SPEED) }
                         PlayerControl.SUBTITLES ->
-                            CtrlButton(OwnTVIcon.SUBTITLE, badge = subCount.takeIf { it > 0 }, label = stringResource(R.string.player_tool_subtitles)) { onOpenDialog(HudDialog.SUBS) }
+                            SubtitleLabelButton(label = stringResource(R.string.player_tool_subtitles)) { onOpenDialog(HudDialog.SUBS) }
                         PlayerControl.AUDIO ->
-                            CtrlButton(OwnTVIcon.AUDIO, badge = audioCount.takeIf { it > 1 }, label = stringResource(R.string.player_tool_audio)) { onOpenDialog(HudDialog.AUDIO) }
+                            CtrlButton(OwnTVIcon.AUDIO, label = stringResource(R.string.player_tool_audio)) { onOpenDialog(HudDialog.AUDIO) }
                         // Favorite the current channel/movie/series without leaving the stream (coral
                         // heart = on, the same colour the marker has on posters and in browse rows).
                         PlayerControl.FAVOURITE -> if (onToggleFavorite != null) {
@@ -588,7 +594,13 @@ internal fun BottomBar(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 // The ORDER is core's, exactly as in the media cluster above. Each control
                 // keeps its own composable and condition; only the sequence is shared.
-                PlayerControl.clusterFor(tv = true, cluster = ControlCluster.TOOLS).forEach { control ->
+                // Custom TV버전05: matching the phone, only the aspect button stays in the tools
+                // cluster, with a 나가기 (back) button added at the far right (the phone's fourth
+                // button). Engine, quality, mini player, audio-only, multiview, record, sleep timer,
+                // info and report are gone from the bottom bar.
+                PlayerControl.clusterFor(tv = true, cluster = ControlCluster.TOOLS)
+                    .filter { it == PlayerControl.ASPECT }
+                    .forEach { control ->
                     when (control) {
                         PlayerControl.ENGINE -> {
                             // Live "compatibility mode" (Live TV + channels opened from the Guide):
@@ -678,6 +690,9 @@ internal fun BottomBar(
                         -> Unit
                     }
                 }
+                // Custom TV버전05: the phone's fourth button — leave the player (back glyph,
+                // 나가기).
+                CtrlButton(OwnTVIcon.BACK, label = stringResource(R.string.player_exit_label)) { onBack() }
             }
         }
     }

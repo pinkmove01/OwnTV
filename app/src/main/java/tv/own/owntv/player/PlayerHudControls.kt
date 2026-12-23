@@ -389,6 +389,38 @@ internal fun CtrlButton(
     }
 }
 
+/**
+ * Custom TV버전05: the subtitles tool of the bottom bar — the word "자막" in place of the CC glyph
+ * (the owner asked for the word instead of CC, sized to sit level with the 20 dp icons beside it).
+ * No track-count badge: the count is gone from the bar and from the track rows.
+ */
+@Composable
+internal fun SubtitleLabelButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    StageSurface(
+        onClick = onClick,
+        radius = 12.dp,
+        modifier = Modifier.height(38.dp).widthIn(min = 38.dp),
+        // Focus as light: the accent rim, a wash of it and a soft glow, all from the accent that reads over video.
+        focusStyle = StageFocus.FX,
+        accent = hudFocus(ring = hudAccent),
+        contentAlignment = Alignment.Center,
+    ) { focused ->
+        val tint = if (focused) hudInk else hudInk.copy(alpha = 0.78f)
+        Text(
+            label,
+            style = tv.own.owntv.ui.theme.stageText(20, 700),
+            color = tint,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+    }
+}
+
 // ---------------- Seekbar ----------------
 
 /** The thumb, haloed: a soft accent disc behind the solid one so the watched point stays findable

@@ -7,6 +7,7 @@ import tv.own.owntv.player.playJellyfinFiles
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -153,8 +155,9 @@ fun OwnTVShell(
 
     val scope = rememberCoroutineScope()
     val sidebarFocus = remember { FocusRequester() }
-    // Custom TV버전02: the left rail is now a floating bottom bar (StageBottomBar). [focusRail] sends
-    // focus to the bar's selected section — Back out of the content, closing the player, the app itself.
+    // Custom TV버전05: the navigation is the left vertical rail again (StageRail). [sidebarFocus]
+    // sits on the selected section's rail item; [focusRail] sends focus there — ◀ out of the
+    // content, leaving the flyout, closing the player, the app itself.
     val focusRail = {
         runCatching { sidebarFocus.requestFocus() }
         Unit
@@ -171,10 +174,20 @@ fun OwnTVShell(
     // a slot index = the installed-app picker for that slot.
     var quickLaunchOpen by remember { mutableStateOf(false) }
     var quickLaunchPickSlot by remember { mutableStateOf<Int?>(null) }
-    // Custom TV버전04: a bottom-bar tap on 실시간 TV asks the live screen to open its category
-    // picker once (the Stage sheet, or the guide's category sheet in Guide view). The screen
-    // consumes it, so dismissing the sheet or a recomposition never reopens it.
-    var liveCategoriesPending by remember { mutableStateOf(false) }
+    // Custom TV버전05: the rail's sub-category flyout (실시간 TV · 영화 · 시리즈). [railHotSection]
+    // is the rail item under the cursor (D-pad focus or wireless-mouse hover; MainSection.SETTINGS
+    // stands for the profile row), [railFlyoutSection] pins it open while its list holds focus or
+    // after a rail item was clicked with the mouse.
+    var railHotSection by remember { mutableStateOf<MainSection?>(null) }
+    var railFlyoutSection by remember { mutableStateOf<MainSection?>(null) }
+    val railFlyoutFocus = remember { FocusRequester() }
+    val railFlyoutNow: MainSection? = railFlyoutSection
+        ?: railHotSection?.takeIf { it in tv.own.owntv.features.shell.components.RailCategorySections }
+    // Custom TV버전05: the mobile-style video/episode list overlay of the full screen player —
+    // a single OK (or a mouse click on the picture) opens it.
+    var vodSideListOpen by remember { mutableStateOf(false) }
+    var vodSideHighlightId by remember { mutableStateOf(-1L) }
+    var vodSidePreview by remember { mutableStateOf<tv.own.owntv.player.PlayerSidePreview?>(null) }
     // Held by the Activity-scoped ShellViewModel, so a recreation (a script-family language switch)
     // does not close a film that is playing.
     val shellVm = org.koin.androidx.compose.koinViewModel<ShellViewModel>()
@@ -414,6 +427,8 @@ fun OwnTVShell(
     val playingMovie by movieVm.playingMovie.collectAsStateWithLifecycle()
     val movieFavoriteIds by movieVm.favoriteIds.collectAsStateWithLifecycle()
     val playingSeries by seriesVm.playingSeries.collectAsStateWithLifecycle()
+    // Custom TV버전05: the episode the player is on (the side list marks it as playing).
+    val playingEpisodeId by seriesVm.lastPlayedEpisodeId.collectAsStateWithLifecycle()
     val seriesFavoriteIds by seriesVm.favoriteIds.collectAsStateWithLifecycle()
     // Favorite toggle for whatever is playing: the live channel, the movie, or the series (episodes
     // favorite their parent series). Picked by the section that armed the stream. Hoisted here because
@@ -1178,37 +1193,40 @@ fun OwnTVShell(
               if (section == MainSection.SEARCH) searchTakesFocus = false
               onSelectSection(section)
           }
-          // Custom TV버전02: choosing a destination on the bottom bar selects it and, once the new
-          // screen has composed, hands D-pad focus into its content through the screen's own entry
-          // hook (the same hook ▲ out of the bar uses). A screen without one falls back to the
-          // content area's focus restorer; if nothing is focusable yet, focus stays on the bar item.
+          // Custom TV버전05: once the new screen has composed, hand D-pad focus into its content
+          // through the screen's own entry hook (the same hook ▶ out of the rail uses). A screen
+          // without one falls back to the content area's focus restorer; if nothing is focusable
+          // yet, focus stays where it was. Also lets go of a pinned category flyout.
+          val enterSectionContent: (MainSection) -> Unit = { section ->
+              railFlyoutSection = null
+              scope.launch {
+                  withFrameNanos { }
+                  kotlinx.coroutines.delay(60)
+                  val entry = when (section) {
+                      MainSection.HOME -> homeEntry
+                      MainSection.EPG, MainSection.LIVE_TV -> guideEntry
+                      MainSection.MOVIES, MainSection.SERIES -> vodEntry
+                      MainSection.DOWNLOADS -> downloadsEntry
+                      MainSection.FILES -> filesEntry
+                      MainSection.SEARCH -> searchEntry
+                      MainSection.MORE -> moreEntry
+                      MainSection.SPORTS -> sportsEntry
+                      else -> null
+                  }
+                  if (entry?.invoke() != true) runCatching { contentAreaFocus.requestFocus() }
+                  Unit
+              }
+          }
+          // Custom TV버전05: choosing a destination on the left rail selects it. A category section
+          // (실시간 TV · 영화 · 시리즈) opens (or keeps) its sub-category flyout so ▶ or the mouse can
+          // pick a category; the other sections hand focus straight into their content.
           val selectFromBar: (MainSection) -> Unit = { section ->
               selectFromNav(section)
-              // Custom TV버전04: OK on the bar's 실시간 TV tab opens the live category sheet (the
-              // Live TV screen's Stage sheet, or the guide's category sheet when Live TV is set to
-              // Guide view) — both when arriving from another tab and when already on Live TV.
-              // The sheet lands focus inside itself, so the usual content-entry focus must not
-              // pull it back out (the screen consumes the request and opens the sheet).
-              if (section == MainSection.LIVE_TV) {
-                  liveCategoriesPending = true
+              if (section in tv.own.owntv.features.shell.components.RailCategorySections) {
+                  railFlyoutSection = section
               } else {
-                  scope.launch {
-                      withFrameNanos { }
-                      kotlinx.coroutines.delay(60)
-                      val entry = when (section) {
-                          MainSection.HOME -> homeEntry
-                          MainSection.EPG -> guideEntry
-                          MainSection.MOVIES, MainSection.SERIES -> vodEntry
-                          MainSection.DOWNLOADS -> downloadsEntry
-                          MainSection.FILES -> filesEntry
-                          MainSection.SEARCH -> searchEntry
-                          MainSection.MORE -> moreEntry
-                          MainSection.SPORTS -> sportsEntry
-                          else -> null
-                      }
-                      if (entry?.invoke() != true) runCatching { contentAreaFocus.requestFocus() }
-                      Unit
-                  }
+                  railFlyoutSection = null
+                  enterSectionContent(section)
               }
           }
           // Audio Mode: the now-playing bar — in the top bar left of the weather chip, or in the Stage
@@ -1279,13 +1297,11 @@ fun OwnTVShell(
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                         .then(
-                            // Custom TV버전02: the left rail is gone — the content starts at the screen
-                            // edge and ends above the floating bottom bar, which keeps its own room clear.
+                            // Custom TV버전05: the left rail is back — the content starts clear of it
+                            // (RailReserve) and reaches the right and bottom edges of the screen.
                             Modifier
-                                .padding(bottom = tv.own.owntv.features.shell.components.BottomBarReserve)
-                                // ◀ with nothing further left in the content goes back to the bottom bar.
-                                // ▼ moves down inside the content when something is below; otherwise (or
-                                // when the D-pad search finds nothing) it lands on the bar's selected section.
+                                .padding(start = tv.own.owntv.features.shell.components.RailReserve)
+                                // ◀ with nothing further left in the content goes back to the rail.
                                 .onKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                                     val back = if (contentLtr) Key.DirectionLeft else Key.DirectionRight
@@ -1293,10 +1309,6 @@ fun OwnTVShell(
                                         if (!contentFocusManager.moveFocus(if (contentLtr) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right)) {
                                             focusRail()
                                         }
-                                        return@onKeyEvent true
-                                    }
-                                    if (e.key == Key.DirectionDown) {
-                                        if (!contentFocusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)) focusRail()
                                         return@onKeyEvent true
                                     }
                                     false
@@ -1468,8 +1480,6 @@ fun OwnTVShell(
                             previewEnabled = playerMode == PlayerMode.NONE,
                             liveMode = true,
                             onEntryHook = { guideEntry = it },
-                            openCategoriesRequest = liveCategoriesPending,
-                            onOpenCategoriesRequestConsumed = { liveCategoriesPending = false },
                             onListView = { liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST) },
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
@@ -1486,8 +1496,6 @@ fun OwnTVShell(
                             previewEnabled = playerMode == PlayerMode.NONE,
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
-                            openCategoriesRequest = liveCategoriesPending,
-                            onOpenCategoriesRequestConsumed = { liveCategoriesPending = false },
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -1618,22 +1626,26 @@ fun OwnTVShell(
                     )
                 },
                 audioBar = audioBarContent,
-                playlistLabel = playlistLabel,
-                playlistInteractive = playlists.size > 1,
-                onPlaylistClick = { showPlaylistPicker = true },
+                // Custom TV버전05: the quick-launch app chips moved from the bottom bar to the top
+                // right, just left of the clock — unlimited slots + `+`, scrollable, never over the clock.
+                quickLaunch = { m ->
+                    tv.own.owntv.features.shell.components.QuickLaunchTopRow(
+                        onAdd = { slot -> quickLaunchPickSlot = slot; quickLaunchOpen = true },
+                        onEdit = { quickLaunchPickSlot = null; quickLaunchOpen = true },
+                        modifier = m,
+                    )
+                },
                 // Out of reach from deep in a list: from the rail or on Home only.
                 pillsFocusable = focusedLayer == ShellLayer.SIDEBAR || clusterFocused || selectedSection == MainSection.HOME,
                 weatherInfo = weatherInfo,
                 weatherFahrenheit = weatherFahrenheit,
                 clockColors = clockColors,
-                playlistDownFocusRequester = homeFirstRowFocus.takeIf { selectedSection == MainSection.HOME },
-                onPlaylistPillBounds = { playlistPillBounds = it },
                 modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { clusterFocused = it.hasFocus }.focusGroup(),
             )
-            // Custom TV버전02: the bottom navigation pill bar (replaces the left rail).
-            tv.own.owntv.features.shell.components.StageBottomBar(
+            // Custom TV버전05: the left vertical navigation rail — 검색 · 홈 · 실시간 TV · 영화 · 시리즈 ·
+            // 더보기 and the ⚡ profile avatar, neutral glass with no rim, mint text on focus only.
+            tv.own.owntv.features.shell.components.StageRail(
                 selected = selectedSection,
-                visibleSections = visibleSections,
                 onSelect = selectFromBar,
                 profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
                 onSwitchProfile = onSwitchProfile,
@@ -1641,24 +1653,63 @@ fun OwnTVShell(
                 avatarId = avatarId,
                 avatarPath = avatarPath,
                 selectedItemFocusRequester = sidebarFocus,
-                contentFocusRequester = contentAreaFocus,
-                enterContent = when (selectedSection) {
-                    MainSection.HOME -> homeEntry
-                    MainSection.EPG, MainSection.LIVE_TV -> guideEntry
-                    MainSection.MOVIES, MainSection.SERIES -> vodEntry
-                    MainSection.DOWNLOADS -> downloadsEntry
-                    MainSection.FILES -> filesEntry
-                    MainSection.SEARCH -> searchEntry
-                    MainSection.MORE -> moreEntry
-                    MainSection.SPORTS -> sportsEntry
-                    else -> null
+                onFocused = {
+                    focusedLayer = ShellLayer.SIDEBAR
+                    // Entering the rail (◀ from the content, or from the flyout) returns the flyout
+                    // to its hover / focus preview.
+                    railFlyoutSection = null
                 },
-                onFocused = { focusedLayer = ShellLayer.SIDEBAR },
-                nowPlaying = nowPlayingRail,
-                onNowPlaying = enterNowPlaying,
-                onQuickLaunch = { slot -> quickLaunchPickSlot = slot; quickLaunchOpen = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                onHotSection = { hot ->
+                    railHotSection = hot
+                    if (hot != null && hot !in tv.own.owntv.features.shell.components.RailCategorySections) railFlyoutSection = null
+                },
+                // ▶ from the rail: into the sub-category flyout when one is open, else the content.
+                onEnterRight = {
+                    val target = railFlyoutNow
+                    if (target != null) {
+                        railFlyoutSection = target
+                        scope.launch {
+                            withFrameNanos { }
+                            val entered = runCatching { railFlyoutFocus.requestFocus() }.getOrDefault(false)
+                            if (!entered) enterSectionContent(selectedSection)
+                            Unit
+                        }
+                    } else {
+                        enterSectionContent(selectedSection)
+                    }
+                },
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.mpx, top = 36.mpx, bottom = 36.mpx),
             )
+            // Custom TV버전05: the sub-category flyout beside the rail — opens by itself when 실시간 TV ·
+            // 영화 · 시리즈 is focused or hovered, so ▶ / the mouse can pick 한국영화 · 해외영화 …
+            railFlyoutNow?.let { section ->
+                tv.own.owntv.features.shell.components.RailCategoryFlyout(
+                    section = section,
+                    liveVm = liveVm,
+                    movieVm = movieVm,
+                    seriesVm = seriesVm,
+                    focusRequester = railFlyoutFocus,
+                    onPick = { picked, key ->
+                        when (picked) {
+                            MainSection.LIVE_TV -> liveVm.select(key)
+                            MainSection.MOVIES -> movieVm.select(key)
+                            MainSection.SERIES -> seriesVm.select(key)
+                            else -> Unit
+                        }
+                        selectFromNav(picked)
+                        enterSectionContent(picked)
+                    },
+                    onExitLeft = {
+                        railFlyoutSection = null
+                        focusRail()
+                    },
+                    onExitRight = { enterSectionContent(section) },
+                    onFocused = { focusedLayer = ShellLayer.SIDEBAR },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = tv.own.owntv.features.shell.components.RailFlyoutStart, top = 48.mpx, bottom = 48.mpx),
+                )
+            }
           }
         }
         // The solid-mode wizard aura is deliberately drawn after the opaque browse surfaces so it
@@ -1675,7 +1726,7 @@ fun OwnTVShell(
       // backgrounded first import, remainder worker, auto refresh — but never over fullscreen video.
       if (playerMode != PlayerMode.FULLSCREEN) {
           tv.own.owntv.features.shell.components.SyncStatusPill(
-              modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = tv.own.owntv.features.shell.components.BottomBarReserve),
+              modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.mpx),
           )
       }
 
@@ -1764,6 +1815,42 @@ fun OwnTVShell(
         val isFull = playerMode == PlayerMode.FULLSCREEN
         // Custom TV버전01: whether the VOD loading poster is up (its spinner replaces the HUD's own).
         val vodPosterState = remember { tv.own.owntv.player.VodPosterState() }
+        // Custom TV버전05: the mobile-style video/episode list of the full screen player. Available
+        // for a film (its category's films) and an episode (the show's episodes); a single OK with
+        // the controls hidden, or a mouse click on the picture, opens it.
+        val vodSideAvailable = isFull && !inPip && (
+            (zapSource == MainSection.MOVIES && playingMovie != null) ||
+                (zapSource == MainSection.SERIES && playingSeries != null)
+            )
+        val vodSidePlayingId: Long? = when {
+            zapSource == MainSection.MOVIES -> playingMovie?.id
+            zapSource == MainSection.SERIES -> playingEpisodeId
+            else -> null
+        }
+        // Leaving full screen puts the list away.
+        LaunchedEffect(playerMode, vodSideAvailable) {
+            if (!vodSideAvailable) { vodSideListOpen = false; vodSidePreview = null }
+        }
+        // Opening it (or an item starting from it) lands the highlight on the playing item.
+        LaunchedEffect(vodSideListOpen, vodSidePlayingId) {
+            if (vodSideListOpen && vodSidePlayingId != null) {
+                vodSideHighlightId = vodSidePlayingId
+                vodSidePreview = null
+            }
+        }
+        // A click on the bare picture (not on a control) toggles the list — the phone's tap.
+        val vodSideTap = if (vodSideAvailable) {
+            Modifier.pointerInput(vodSideAvailable) {
+                detectTapGestures {
+                    if (vodSideListOpen) {
+                        vodSideListOpen = false
+                        vodSidePreview = null
+                    } else {
+                        vodSideListOpen = true
+                    }
+                }
+            }
+        } else Modifier
         Box(
             modifier = (if (isFull || inPip) {
                 Modifier.fillMaxSize().background(Color.Black)
@@ -1773,7 +1860,7 @@ fun OwnTVShell(
                 Modifier.align(miniPos.alignment).padding(24.dp)
                     .fillMaxWidth(tv.own.owntv.core.player.MiniPlayerSize.fraction(miniSizePct)).aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(14.dp)).background(Color.Black)
-            }).then(pipSource),
+            }).then(pipSource).then(vodSideTap),
         ) {
             // "Promote Preview": a Live channel playing on ExoPlayer renders the ExoPlayer surface — in BOTH
             // full-screen AND the docked mini-player (same call site = the surface persists across dock/
@@ -1911,7 +1998,7 @@ fun OwnTVShell(
                     onAudioMode = toAudioMode,
                     // The channel-list overlay draws ABOVE the HUD; while it's open the HUD goes inert so
                     // its hide/error focus grabs can't yank D-pad focus off the overlay.
-                    inert = showChannelList || showHistoryList || showCategoryBrowser || showSubtitleSearch || showLocalSubPicker || showFolderSubs || showSubFolderPicker || showOtherChannels || archiveFor != null,
+                    inert = showChannelList || showHistoryList || showCategoryBrowser || showSubtitleSearch || showLocalSubPicker || showFolderSubs || showSubFolderPicker || showOtherChannels || archiveFor != null || vodSideListOpen,
                     onChannelUp = zap?.let { z -> { z(-1) } },
                     onChannelDown = zap?.let { z -> { z(1) } },
                     onOpenChannelList = if (isTunedLive && liveCanZap) { { showChannelList = true } } else null,
@@ -2044,8 +2131,71 @@ fun OwnTVShell(
                     sources = previewChannel?.takeIf { isTunedLive }?.let { ch ->
                         tv.own.owntv.player.HudSources(load = { channelVersions.of(ch) }, playingId = ch.id, onPick = liveVm::ensurePlaying)
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    // Custom TV버전05: a single OK with the controls hidden opens the video/episode list;
+                    // while the list is on screen the HUD chrome shifts right clear of the panel.
+                    onOpenVideoList = if (vodSideAvailable) {
+                        {
+                            vodSideHighlightId = vodSidePlayingId ?: -1L
+                            vodSidePreview = null
+                            vodSideListOpen = true
+                        }
+                    } else null,
+                    sideListOpen = vodSideListOpen,
+                    modifier = Modifier.fillMaxSize().padding(start = if (vodSideListOpen) tv.own.owntv.player.PlayerSideListWidth + 32.dp else 0.dp),
                 )
+                // Custom TV버전05: the mobile-style video/episode list beside the picture (PlayerSideList):
+                // the left translucent panel, the purple→pink rim + mint text on the highlighted row, and
+                // the highlighted item's poster preview just right of it (2nd OK / click plays it).
+                if (vodSideListOpen && vodSideAvailable) {
+                    val sideListFocus = remember { FocusRequester() }
+                    val sidePreviewFocus = remember { FocusRequester() }
+                    val sideIsEpisode = zapSource == MainSection.SERIES
+                    val sideLoading: Boolean
+                    val sideItems: List<tv.own.owntv.player.PlayerSideItem>
+                    if (sideIsEpisode) {
+                        sideLoading = false
+                        sideItems = tv.own.owntv.player.rememberSeriesSideItems(seriesVm, playingSeries)
+                    } else {
+                        val loaded = tv.own.owntv.player.rememberMovieSideItems(movieVm, playingMovie)
+                        sideLoading = !loaded.first
+                        sideItems = loaded.second
+                    }
+                    val sideEmptyText = if (sideIsEpisode) stringResource(R.string.content_no_episodes) else stringResource(R.string.content_no_movies_here)
+                    tv.own.owntv.player.PlayerSideListOverlay(
+                        rows = sideItems,
+                        playingId = vodSidePlayingId,
+                        highlightedId = vodSideHighlightId,
+                        preview = vodSidePreview,
+                        loading = sideLoading,
+                        emptyText = sideEmptyText,
+                        onPickRow = { item ->
+                            if (item.id == vodSideHighlightId) {
+                                // Second OK / click on the highlighted row: start it (unless it is the one playing).
+                                if (item.id != vodSidePlayingId) {
+                                    vodSidePreview = null
+                                    if (item.kind == tv.own.owntv.player.PlayerSideKind.EPISODE) seriesVm.playSideEpisode(item.id)
+                                    else movieVm.playSideMovie(item.id)
+                                }
+                            } else {
+                                vodSideHighlightId = item.id
+                                vodSidePreview = if (item.id == vodSidePlayingId) null
+                                else tv.own.owntv.player.PlayerSidePreview(item.kind, item.id, item.title, item.posterUrl)
+                            }
+                        },
+                        onPlayPreview = {
+                            val p = vodSidePreview
+                            if (p != null) {
+                                vodSidePreview = null
+                                if (p.kind == tv.own.owntv.player.PlayerSideKind.EPISODE) seriesVm.playSideEpisode(p.id)
+                                else movieVm.playSideMovie(p.id)
+                            }
+                        },
+                        onDismiss = { vodSideListOpen = false; vodSidePreview = null },
+                        listFocus = sideListFocus,
+                        previewFocus = sidePreviewFocus,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 goalToast?.let { a ->
                     tv.own.owntv.features.sports.GoalToast(a, Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 45.mpx, end = 60.mpx))
                 }

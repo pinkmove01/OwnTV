@@ -1017,6 +1017,24 @@ class SeriesViewModel(
         }
     }
 
+    /**
+     * Custom TV버전05: plays an episode picked from the player's side list (the phone's two-press
+     * list). Uses the playing show's whole run when it is loaded, else reads it from the database,
+     * and resumes from the episode's saved position when there is one.
+     */
+    fun playSideEpisode(episodeId: Long) {
+        viewModelScope.launch {
+            val show = _playingSeries.value ?: _openedSeries.value ?: return@launch
+            val all = episodes.value.takeIf { it.isNotEmpty() }
+                ?: seriesDao.episodesBySeriesOnce(show.id)
+            val ordered = all.sortedWith(tv.own.owntv.core.content.EpisodeOrder.episodes)
+            val ep = ordered.firstOrNull { it.id == episodeId }
+                ?: seriesDao.getEpisodeById(episodeId) ?: return@launch
+            val seasonEps = ordered.filter { it.seasonNumber == ep.seasonNumber }.sortedBy { it.episodeNumber }
+            playEpisodeQueue(show, seasonEps.ifEmpty { listOf(ep) }, ep, savedPositionMs(ep))
+        }
+    }
+
     fun playEpisode(episode: EpisodeEntity, startPositionMs: Long = 0) {
         val show = _openedSeries.value ?: return
         val seasonEpisodes = episodes.value

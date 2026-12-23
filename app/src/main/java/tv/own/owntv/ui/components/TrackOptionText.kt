@@ -27,7 +27,9 @@ fun TrackOption.displayLabel(): String {
         }
     val fallback = when (labelKind) {
         TrackLabelKind.AUDIO -> stringResource(R.string.player_audio_track_number, displayNumber())
-        TrackLabelKind.SUBTITLE -> stringResource(R.string.player_subtitle_track_number, displayNumber())
+        // Custom TV버전05: no count beside the word — a nameless subtitle track reads "자막", never
+        // "자막 1" (the owner's "자막갯수 안나오게 해줘").
+        TrackLabelKind.SUBTITLE -> stringResource(R.string.player_subtitle_track_label)
     }
     // External subs already carry their source in the raw label's `OS_`/`LOCAL_` prefix (see
     // SubtitleTrackLabel), so appending a source word here would state it twice on every row.

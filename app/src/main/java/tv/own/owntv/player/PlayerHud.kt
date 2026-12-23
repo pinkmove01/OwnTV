@@ -214,6 +214,11 @@ fun PlayerHud(
     /** Custom TV버전01: the VOD loading poster is on screen — its spinner already says "loading",
      *  so the HUD's own buffering spinner/notice stays hidden behind it. */
     posterShowing: Boolean = false,
+    /** Custom TV버전05: non-null when what is playing has a side list (the mobile-style film /
+     *  episode list). A single OK with the controls hidden opens it. */
+    onOpenVideoList: (() -> Unit)? = null,
+    /** Custom TV버전05: true while the shell draws the side list overlay; keeps the controls up. */
+    sideListOpen: Boolean = false,
     // Now/next lines for the channel-change banner (the playing channel's guide). Null = name only.
     zapGuide: (@Composable () -> Unit)? = null,
     // The channel a CH+/- step moved to. The banner names it at once; the engine's metadata still
@@ -330,7 +335,9 @@ fun PlayerHud(
     val reportContext = androidx.compose.ui.platform.LocalContext.current
     val reportResources = androidx.compose.ui.platform.LocalResources.current
     var wakeTick by remember { mutableIntStateOf(0) }
-    val forceShow = error != null || dialog != HudDialog.NONE
+    // Custom TV버전05: the side list overlay keeps the controls up (and the chrome shifted right)
+    // while it is on screen.
+    val forceShow = error != null || dialog != HudDialog.NONE || sideListOpen
     // First Back hides the controls (instead of leaving the channel); with the controls already hidden
     // this handler is disabled, so Back falls through to the shell, which exits the player. Also disabled
     // while an error/dialog is up (a dialog handles its own Back; an error should exit).
@@ -706,7 +713,15 @@ fun PlayerHud(
         if (!controlsVisible && !showNextCard) {
             Box(
                 Modifier.fillMaxSize().focusRequester(catchFocus).focusable()
-                    .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key != Key.Back) { controlsVisible = true; true } else false },
+                    .onKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key != Key.Back) {
+                            // Custom TV버전05: a single OK on a film or episode opens the video/episode list
+                            // (the mobile-style side panel) instead of only raising the controls.
+                            if (isPlayerOkKey(e.key) && onOpenVideoList != null) onOpenVideoList.invoke()
+                            controlsVisible = true
+                            true
+                        } else false
+                    },
             )
         }
 

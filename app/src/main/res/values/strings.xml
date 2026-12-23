@@ -16,8 +16,8 @@
          app picker, and the Settings row that opens the same sheet. Korean-only on purpose, like the
          custom strings above (pinned core 1.0.73 has no such entries). -->
     <string name="app_quicklaunch_title" tools:ignore="MissingTranslation">빠른 실행 앱</string>
-    <string name="app_quicklaunch_subtitle" tools:ignore="MissingTranslation">하단 바 오른쪽 아이콘 5칸에 바로 열 앱을 정해 둘 수 있어요</string>
-    <string name="app_quicklaunch_settings_line" tools:ignore="MissingTranslation">하단 바 오른쪽 아이콘 5칸에 열 앱을 정해요</string>
+    <string name="app_quicklaunch_subtitle" tools:ignore="MissingTranslation">오른쪽 위 아이콘 줄에 바로 열 앱을 원하는 만큼 정해 둘 수 있어요</string>
+    <string name="app_quicklaunch_settings_line" tools:ignore="MissingTranslation">오른쪽 위 아이콘 줄에 열 앱을 정해요</string>
     <string name="app_quicklaunch_count" tools:ignore="MissingTranslation">%1$d개</string>
     <string name="app_quicklaunch_count_empty" tools:ignore="MissingTranslation">비어 있음</string>
     <string name="app_quicklaunch_add" tools:ignore="MissingTranslation">앱 추가</string>
@@ -34,8 +34,15 @@
     <string name="app_quicklaunch_search" tools:ignore="MissingTranslation">앱 이름으로 찾기</string>
     <string name="app_quicklaunch_no_match" tools:ignore="MissingTranslation">찾는 앱이 없어요.</string>
     <string name="app_quicklaunch_no_apps" tools:ignore="MissingTranslation">실행할 수 있는 앱이 없어요.</string>
-    <string name="app_quicklaunch_hint" tools:ignore="MissingTranslation">하단 바 아이콘을 길게 누르면 이 창이 열려요.</string>
+    <string name="app_quicklaunch_hint" tools:ignore="MissingTranslation">빠른 실행 아이콘을 길게 누르면 이 창이 열려요.</string>
     <string name="app_quicklaunch_back" tools:ignore="MissingTranslation">뒤로</string>
+    <!-- Custom TV버전05: the player bottom bar's 자막/나가기 labels and the mobile-style side list. -->
+    <string name="player_exit_label" tools:ignore="MissingTranslation">나가기</string>
+    <string name="player_subtitle_track_label" tools:ignore="MissingTranslation">자막</string>
+    <string name="player_side_episode_suffix" tools:ignore="MissingTranslation">회</string>
+    <string name="player_side_season_episode" tools:ignore="MissingTranslation">S%1$d E%2$d</string>
+    <string name="player_side_movie_title" tools:ignore="MissingTranslation">%1$s (%2$d)</string>
+    <string name="player_side_playing" tools:ignore="MissingTranslation">재생 중</string>
     <!-- Custom TV버전03: a subtitle/audio track row's small hint when the track is flagged (see
          TrackOptionText.displayLabel) — the owner's Mobile 버전17 tags so identical `Korean`
          rows (forced / full / SDH) can be told apart at a glance. -->
