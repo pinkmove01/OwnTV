@@ -525,7 +525,7 @@ private fun StepButton(label: String, enabled: Boolean, modifier: Modifier = Mod
  */
 @Composable
 private fun DialogScaffold(
-    title: String,
+    title: String?,
     onDismiss: () -> Unit,
     // Applied to the list, so it sees the rows' keys first (a guard against a still-held OK).
     modifier: Modifier = Modifier,

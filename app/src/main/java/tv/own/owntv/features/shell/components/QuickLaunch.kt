@@ -50,10 +50,10 @@ import tv.own.owntv.ui.stage.StagePopupOption
 import tv.own.owntv.ui.stage.StagePopupButton
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StagePopup
-import tv.own.owntv.ui.stage.stageAccent
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 import java.text.Collator
 import java.util.concurrent.ConcurrentHashMap
