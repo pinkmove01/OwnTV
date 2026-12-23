@@ -31,7 +31,15 @@ fun TrackOption.displayLabel(): String {
     }
     // External subs already carry their source in the raw label's `OS_`/`LOCAL_` prefix (see
     // SubtitleTrackLabel), so appending a source word here would state it twice on every row.
-    return raw ?: language ?: fallback
+    val base = raw ?: language ?: fallback
+    if (labelKind != TrackLabelKind.SUBTITLE) return base
+    // Custom TV버전03: a forced / hearing-impaired (SDH) subtitle track carries the same bare language
+    // name as the full track next to it — tag it right in the row so the rows can be told apart
+    // (the owner's Mobile 버전17 hint: `Korean (강제)` / `Korean (청각)`).
+    val forcedHint = if (forced) stringResource(R.string.player_subtitle_track_forced_hint) else null
+    val sdhHint = if (hearingImpaired) stringResource(R.string.player_subtitle_track_sdh_hint) else null
+    val hints = listOfNotNull(forcedHint, sdhHint)
+    return if (hints.isEmpty()) base else base + " " + hints.joinToString(" ")
 }
 
 private fun TrackOption.displayNumber(): Int = (typeIndex.takeIf { it >= 0 } ?: mpvId) + 1

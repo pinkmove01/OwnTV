@@ -483,6 +483,11 @@ internal fun LiveCategories(
     onSearchQueryChange: ((String) -> Unit)? = null,
     /** The category search is being typed in (the player's sheet then leaves ◀ to the text cursor). */
     onSearchEditingChange: (Boolean) -> Unit = {},
+    /**
+     * Custom TV버전03: the compact floating bottom-left category panel — tighter padding and smaller
+     * type (the owner's Mobile 버전16 look), used by the browse screens' category picker.
+     */
+    compact: Boolean = false,
 ) {
     var localQuery by remember { mutableStateOf("") }
     val query = searchQuery ?: localQuery
@@ -531,18 +536,42 @@ internal fun LiveCategories(
         if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) { onNavigateRight(); true } else false
     }
     val a = stageAccent
+    val dense = sheet && compact
+    androidx.compose.runtime.CompositionLocalProvider(tv.own.owntv.ui.theme.LocalStageCompact provides dense) {
     Column(
         modifier
-            .then(if (sheet) Modifier.stageGlass(StageRadii.Sheet, overContent = true).padding(horizontal = 16.mpx, vertical = 26.mpx) else Modifier),
+            .then(
+                if (sheet) Modifier.stageGlass(StageRadii.Sheet, overContent = true)
+                    .padding(horizontal = if (dense) 12.mpx else 16.mpx, vertical = if (dense) 16.mpx else 26.mpx)
+                else Modifier,
+            ),
     ) {
         if (sheet) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 14.mpx, end = 14.mpx, bottom = 16.mpx),
+                Modifier.fillMaxWidth().padding(
+                    start = if (dense) 10.mpx else 14.mpx,
+                    end = if (dense) 10.mpx else 14.mpx,
+                    bottom = if (dense) 10.mpx else 16.mpx,
+                ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(sheetTitle, style = stageText(26, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(sheetHint, style = stageText(17, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.mpx))
+                Text(
+                    sheetTitle,
+                    style = stageText(if (dense) 22f else 26f, 800),
+                    color = StageColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    sheetHint,
+                    style = stageText(if (dense) 14.5f else 17f, 400),
+                    color = StageColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = if (dense) 10.mpx else 16.mpx),
+                )
             }
         }
         // Edge-only scrolling, as the channel list (no double step on ▼).
@@ -572,7 +601,12 @@ internal fun LiveCategories(
                 .then(if (sheet) Modifier.trapVerticalFocusExit() else Modifier.trapUpFocusExit())
                 .focusGroup(),
             // Room for the 2 px outer focus ring, which the list would otherwise clip.
-            contentPadding = PaddingValues(start = 4.mpx, end = 4.mpx, top = 4.mpx, bottom = 8.mpx),
+            contentPadding = PaddingValues(
+                start = 4.mpx,
+                end = 4.mpx,
+                top = if (dense) 2.mpx else 4.mpx,
+                bottom = if (dense) 4.mpx else 8.mpx,
+            ),
         ) {
             item(key = "__search__") {
                 StageSearchField(
@@ -582,12 +616,16 @@ internal fun LiveCategories(
                     onEditingChange = onSearchEditingChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = if (sheet) 8.mpx else 0.mpx, end = if (sheet) 8.mpx else 0.mpx, bottom = if (sheet) 14.mpx else 16.mpx)
+                        .padding(
+                            start = if (dense) 6.mpx else if (sheet) 8.mpx else 0.mpx,
+                            end = if (dense) 6.mpx else if (sheet) 8.mpx else 0.mpx,
+                            bottom = if (dense) 10.mpx else if (sheet) 14.mpx else 16.mpx,
+                        )
                         .focusRequester(searchFocus)
                         .then(if (query.isEmpty()) rightKey else Modifier),
-                    height = if (sheet) 54.mpx else 48.mpx,
-                    radius = if (sheet) 16.mpx else 15.mpx,
-                    horizontalPadding = if (sheet) 16.mpx else 18.mpx,
+                    height = if (dense) 44.mpx else if (sheet) 54.mpx else 48.mpx,
+                    radius = if (dense) 14.mpx else if (sheet) 16.mpx else 15.mpx,
+                    horizontalPadding = if (dense) 12.mpx else if (sheet) 16.mpx else 18.mpx,
                 )
             }
             visible.forEachIndexed { pos, index ->
@@ -627,6 +665,7 @@ internal fun LiveCategories(
             }
         }
         }
+    }
     }
 }
 

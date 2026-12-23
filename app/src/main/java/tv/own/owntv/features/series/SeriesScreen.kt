@@ -907,6 +907,7 @@ private fun SeriesGrid(
                 selectedIndex = selectedIndex,
                 groupsHeading = groupsHeading,
                 sheet = true,
+                compact = true,
                 listState = catListState,
                 onSelect = onCategorySelect,
                 onLongSelect = onCategoryLongSelect,
@@ -916,13 +917,15 @@ private fun SeriesGrid(
                 onRowFocused = { railFocusRow = null },
                 onRowFocus = { catFocusIndex = it },
                 sheetHint = stringResource(R.string.common_nav_series),
+                // Custom TV버전03: compact floating panel in the bottom-left, above the bottom bar.
                 modifier = categoriesModifier
-                    .padding(start = fx(24), top = 24.mpx, bottom = 24.mpx)
+                    .align(Alignment.BottomStart)
+                    .padding(start = fx(24), bottom = 16.mpx)
                     .width(
                         // Panel widths › Categories sheet (Cinematic): its own % of the screen, as Live TV's Stage sheet.
                         if (panelShares != null && cinematic) screenW * (cinematicSheetPct / 100f) else fx(450),
                     )
-                    .fillMaxHeight(),
+                    .heightIn(max = maxHeight * 0.62f),
             )
         }
     }
@@ -1443,9 +1446,14 @@ private fun EpisodeView(
         val screenW = maxWidth
         fun fx(px: Int) = screenW * (px / 1920f)
         EpisodesBackdrop(info.backdropUrl ?: info.posterUrl, Modifier.align(Alignment.TopEnd))
+        // Custom TV버전03: crumb, header, season tabs and episodes stack in one Column — the header's
+        // top padding is compacted (50/104 → 28/12 px) and the episode list follows the season tabs
+        // directly instead of sitting at a fixed 586 px, so there is no empty gap below the tabs and
+        // `1. 에피소드 1` / `2. 에피소드 2` show on the first screen without scrolling.
+        Column(Modifier.fillMaxSize()) {
         // The crumb: "‹ Series · Crunchyroll".
         Row(
-            Modifier.padding(start = fx(84), top = 50.mpx).width(fx(980)),
+            Modifier.padding(start = fx(84), top = 28.mpx).width(fx(980)),
             horizontalArrangement = Arrangement.spacedBy(12.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1458,7 +1466,7 @@ private fun EpisodeView(
                 Text(it, style = stageText(21, 700), color = tv.own.owntv.ui.theme.stageAccent.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Column(Modifier.padding(start = fx(84), top = 104.mpx).width(fx(980))) {
+        Column(Modifier.padding(start = fx(84), top = 12.mpx).width(fx(980))) {
             // At most 170 high, the room the films' hero gives its title, so two lines shrink rather than
             // push the episodes down.
             // The show's title art where it has one, as on the browse hero; the name when it has none or it fails.
@@ -1526,8 +1534,9 @@ private fun EpisodeView(
         }
 
         // Season tabs, Grid | List and the order tool, bottom-aligned; the tab underline ends at 564.
+        // Custom TV버전03: no fixed 504 px top — the tab row follows the header directly.
         Row(
-            Modifier.padding(top = 504.mpx).fillMaxWidth().height(60.mpx).focusGroup(),
+            Modifier.padding(top = 8.mpx).fillMaxWidth().height(60.mpx).focusGroup(),
             verticalAlignment = Alignment.Bottom,
         ) {
             androidx.compose.foundation.lazy.LazyRow(
@@ -1579,8 +1588,8 @@ private fun EpisodeView(
                 }
         }
         val epArea = Modifier
-            .padding(top = 586.mpx)
-            .fillMaxSize()
+            .weight(1f)
+            .fillMaxWidth()
             .onFocusChanged { epPaneFocused = it.hasFocus }
             .chNavPaging(
                 enabled = chNavEnabled,
@@ -1701,6 +1710,7 @@ private fun EpisodeView(
                     }
                 }
             }
+        }
         }
     }
 

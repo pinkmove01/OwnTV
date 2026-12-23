@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import tv.own.owntv.R
 import tv.own.owntv.core.player.PlayerControl
 import tv.own.owntv.core.player.ControlCluster
@@ -121,7 +122,17 @@ internal fun TopBar(
         // whole "which channel am I on" group reads as one unit however wide the TV is.
         if (isLive) {
             Spacer(Modifier.width(12.dp))
-            ChannelLogo(meta.logoUrl, displayTitle, size = 40)
+            // Custom TV버전03: when the channel logo loads it stands alone — enlarged to the top
+            // bar's full height (ContentScale.Fit, up to 260 dp wide) — and the white channel name
+            // is hidden. The white name is only the fallback for a channel with no logo URL or a
+            // logo that fails to load (the owner's Mobile 버전15 look).
+            var logoFailed by remember(meta.logoUrl) { mutableStateOf(false) }
+            val showLogo = !meta.logoUrl.isNullOrBlank() && !logoFailed
+            if (showLogo) {
+                LiveTopBarLogo(url = meta.logoUrl.orEmpty(), title = displayTitle, onFailed = { logoFailed = true })
+            } else {
+                ChannelLogo(null, displayTitle, size = 40)
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 // One line: a chip that does not fit is left out whole. In a Row the last one was
@@ -144,23 +155,30 @@ internal fun TopBar(
                         }
                     }
                 }
-                Spacer(Modifier.height(2.dp))
                 // Channel number ahead of the name — this is where you look to learn the number of a
                 // channel you arrived at by zapping. meta.subtitle carries it ("#123") only while the
                 // "Channel numbers" setting is on, so an off setting leaves the name alone.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    meta.subtitle?.takeIf { it.isNotBlank() }?.let {
-                        Text(
-                            it,
-                            style = tv.own.owntv.ui.theme.stageText(30, 600),
-                            color = hudInk.copy(alpha = 0.45f),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.width(10.dp))
+                // Custom TV버전03: while the enlarged logo shows, the white channel name is hidden
+                // and only the number line stays.
+                val numberText = meta.subtitle?.takeIf { it.isNotBlank() }
+                if (!showLogo || numberText != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        numberText?.let {
+                            Text(
+                                it,
+                                style = tv.own.owntv.ui.theme.stageText(30, 600),
+                                color = hudInk.copy(alpha = 0.45f),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!showLogo) Spacer(Modifier.width(10.dp))
+                        }
+                        if (!showLogo) {
+                            Text(displayTitle, style = tv.own.owntv.ui.theme.stageText(30, 600), color = hudInk, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    Text(displayTitle, style = tv.own.owntv.ui.theme.stageText(30, 600), color = hudInk, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 below?.invoke()
             }
@@ -260,6 +278,34 @@ private fun ChannelLogo(logoUrl: String?, title: String?, size: Int, modifier: M
     ) {
         if (!logoUrl.isNullOrBlank()) AsyncImage(model = logoUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
         else Text((title ?: "?").take(3).uppercase(), style = tv.own.owntv.ui.theme.stageText(22, 700), color = Color(0xFF6FF8E4), fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * Custom TV버전03: the live channel's enlarged top-bar logo — the bar's full height and up to
+ * 260 dp wide, ContentScale.Fit so a wide channel mark is drawn full-height instead of being
+ * cramped in a small square (the owner's Mobile 버전15 look). A logo that fails to load calls
+ * [onFailed] so the caller falls back to the white channel name.
+ */
+private val LiveTopLogoHeight = 64.dp
+private val LiveTopLogoMaxWidth = 260.dp
+
+@Composable
+private fun LiveTopBarLogo(url: String, title: String, onFailed: () -> Unit) {
+    Box(
+        Modifier
+            .widthIn(max = LiveTopLogoMaxWidth)
+            .fillMaxWidth()
+            .height(LiveTopLogoHeight),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        AsyncImage(
+            model = url,
+            contentDescription = title.takeIf { it.isNotBlank() },
+            contentScale = ContentScale.Fit,
+            onState = { state -> if (state is AsyncImagePainter.State.Error) onFailed() },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

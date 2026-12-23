@@ -35,6 +35,8 @@ class SetupViewModel(
     private val appScope: kotlinx.coroutines.CoroutineScope,
     private val profiles: tv.own.owntv.core.profile.ProfileManager,
     private val profileDao: tv.own.owntv.core.database.dao.ProfileDao,
+    // Custom TV버전03: restores the backup's quick-launch slots after core's import.
+    private val appContext: android.content.Context,
 ) : ViewModel() {
 
     // ---- Remote (companion) add-source: a LAN web form fills the Add Source screen from another device. ----
@@ -190,6 +192,8 @@ class SetupViewModel(
     ) {
         appScope.launch {
             if (importer.importBackup(file, sections, deviceSettings)) {
+                // Custom TV버전03: quick-launch slots ride in the file's "quickLaunch" (older files skip).
+                tv.own.owntv.features.settings.BackupExtras.restore(file, null, appContext)
                 withContext(Dispatchers.Main) { onRestored(onDone) }
             }
         }
@@ -205,6 +209,8 @@ class SetupViewModel(
     ) {
         appScope.launch {
             if (importer.restoreWithPassword(file, password, sections, deviceSettings)) {
+                // Custom TV버전03: quick-launch slots ride in the file's "quickLaunch" (older files skip).
+                tv.own.owntv.features.settings.BackupExtras.restore(file, password, appContext)
                 withContext(Dispatchers.Main) { onRestored(onDone) }
             }
         }

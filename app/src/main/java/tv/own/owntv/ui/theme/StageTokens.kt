@@ -25,6 +25,13 @@ private const val DP_PER_MPX = 1f / 1.8f
 /** A design pixel as dp (see the file comment). */
 val Number.mpx: Dp get() = (toFloat() * DP_PER_MPX).dp
 
+/**
+ * Custom TV버전03: true inside the compact floating category panel (the bottom-left category picker,
+ * the owner's Mobile 버전16 look) so the shared sheet row / tag / group-label / search parts draw
+ * with tighter padding and smaller type there.
+ */
+val LocalStageCompact = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** A design pixel as sp, so the user's font size still scales Stage type. */
 val Number.mpxSp: TextUnit get() = (toFloat() * DP_PER_MPX).sp
 

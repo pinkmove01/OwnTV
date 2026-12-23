@@ -63,6 +63,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.theme.StageAccent
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.LocalStagePalette
+import tv.own.owntv.ui.theme.LocalStageCompact
 import tv.own.owntv.ui.theme.StagePalette
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -473,9 +474,11 @@ fun StageSegmented(
 /** `.tag`: a provider or quality badge, 13/800 caps-spaced on white 8%. [onAccent] inside a focused item; [tint] for a coloured tag. */
 @Composable
 fun StageTag(text: String, onAccent: Color? = null, tint: Color? = null) {
+    // Custom TV버전03: smaller inside the compact floating category panel.
+    val compact = LocalStageCompact.current
     Text(
         text,
-        style = stageText(13, 800, 0.05.em),
+        style = stageText(if (compact) 11.5f else 13f, 800, 0.05.em),
         color = onAccent ?: tint ?: StageColors.TagText,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier
@@ -488,7 +491,7 @@ fun StageTag(text: String, onAccent: Color? = null, tint: Color? = null) {
                 },
                 RoundedCornerShape(StageRadii.Tag),
             )
-            .padding(horizontal = 7.mpx, vertical = 3.mpx),
+            .padding(horizontal = if (compact) 5.mpx else 7.mpx, vertical = if (compact) 2.mpx else 3.mpx),
     )
 }
 
@@ -587,13 +590,20 @@ fun StageMenuHeader(title: String, subtitle: String?, leading: (@Composable () -
  */
 @Composable
 fun StageGroupLabel(text: String, sheet: Boolean = false) {
+    // Custom TV버전03: tighter inside the compact floating category panel.
+    val compact = sheet && LocalStageCompact.current
     Text(
         text,
-        style = if (sheet) stageText(13, 800, 0.12.em) else stageText(12.5f, 800, 0.13.em),
+        style = if (sheet) stageText(if (compact) 11.5f else 13f, 800, 0.12.em) else stageText(12.5f, 800, 0.13.em),
         color = StageColors.Dim,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = if (sheet) {
-            Modifier.padding(start = 16.mpx, end = 16.mpx, top = 14.mpx, bottom = 6.mpx)
+            Modifier.padding(
+                start = if (compact) 12.mpx else 16.mpx,
+                end = if (compact) 12.mpx else 16.mpx,
+                top = if (compact) 9.mpx else 14.mpx,
+                bottom = if (compact) 4.mpx else 6.mpx,
+            )
         } else {
             Modifier.padding(start = 14.mpx, end = 14.mpx, top = 12.mpx, bottom = 5.mpx)
         },
@@ -683,16 +693,21 @@ fun StageSheetItem(
     trailing: (@Composable RowScope.(focused: Boolean) -> Unit)? = null,
 ) {
     val a = stageAccent
+    // Custom TV버전03: smaller, tighter rows inside the compact floating category panel.
+    val compact = LocalStageCompact.current
     StageSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         radius = StageRadii.SheetItem,
         focusStyle = StageFocus.FX,
-        modifier = modifier.fillMaxWidth().then(if (maxLines > 1) Modifier.heightIn(min = 56.mpx) else Modifier.height(56.mpx)),
+        modifier = modifier.fillMaxWidth().then(
+            if (maxLines > 1) Modifier.heightIn(min = if (compact) 44.mpx else 56.mpx)
+            else Modifier.height(if (compact) 44.mpx else 56.mpx),
+        ),
     ) { focused ->
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.mpx, vertical = if (maxLines > 1) 8.mpx else 0.mpx),
-            horizontalArrangement = Arrangement.spacedBy(14.mpx),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 12.mpx else 16.mpx, vertical = if (maxLines > 1) (if (compact) 5.mpx else 8.mpx) else 0.mpx),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.mpx else 14.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Custom TV버전02: focused rows show mint text on the quiet rim (Mobile 버전14 look).
@@ -701,11 +716,11 @@ fun StageSheetItem(
             if (selected && !focused) {
                 Box(Modifier.width(3.mpx).wrapContentWidth(Alignment.Start, unbounded = true)) { StageSelectedDot() }
             }
-            if (icon != null) StageIcon(icon, on ?: if (selected) a.accent else StageColors.Muted, 22.mpx)
+            if (icon != null) StageIcon(icon, on ?: if (selected) a.accent else StageColors.Muted, if (compact) 19.mpx else 22.mpx)
             val label = @Composable { m: Modifier ->
                 Text(
                     text,
-                    style = stageText(20, 600),
+                    style = stageText(if (compact) 18f else 20f, 600),
                     color = on ?: if (selected) a.accent else StageColors.ItemText,
                     maxLines = maxLines, overflow = TextOverflow.Ellipsis,
                     modifier = m,
@@ -713,9 +728,9 @@ fun StageSheetItem(
             }
             if (maxLines > 1) {
                 // Wrapping names get the full width: the tags move to their own line underneath.
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.mpx)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 4.mpx else 6.mpx)) {
                     label(Modifier)
-                    if (tags != null) Row(horizontalArrangement = Arrangement.spacedBy(8.mpx)) { tags(this, focused) }
+                    if (tags != null) Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 5.mpx else 8.mpx)) { tags(this, focused) }
                 }
             } else {
                 Row(
@@ -727,7 +742,7 @@ fun StageSheetItem(
                     tags?.invoke(this, focused)
                 }
             }
-            if (count != null) Text(count, style = stageText(16, 600), color = on ?: StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (count != null) Text(count, style = stageText(if (compact) 14f else 16f, 600), color = on ?: StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             trailing?.invoke(this, focused)
         }
     }

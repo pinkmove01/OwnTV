@@ -184,6 +184,8 @@ fun SettingsScreen(
     var showAnimations by remember { mutableStateOf(false) }
     var showVodLayout by remember { mutableStateOf(false) }
     var showNavigation by remember { mutableStateOf(false) }
+    // Custom TV버전03: the bottom bar's quick-launch slot manager opened from Layout → 빠른 실행 앱.
+    var showQuickLaunch by remember { mutableStateOf(false) }
     var showLiveLayout by remember { mutableStateOf(false) }
     // The three Stage pickers (Live TV opens in, Programme reminders, Reminder time): their state, rows,
     // search entries and dialogs live outside this function, which sits at the JVM's 64 KB method limit.
@@ -233,6 +235,7 @@ fun SettingsScreen(
     val vodLayoutRowFocus = remember { FocusRequester() }
     val liveLayoutRowFocus = remember { FocusRequester() }
     val navigationRowFocus = remember { FocusRequester() }
+    val quickLaunchRowFocus = remember { FocusRequester() }
     val startupRowFocus = remember { FocusRequester() }
     val livePreviewQuickFocus = remember { FocusRequester() }
     val ambientGlowRowFocus = remember { FocusRequester() }
@@ -654,6 +657,7 @@ fun SettingsScreen(
             onClick = { open(SettingsTab.WEATHER) },
         ),
         RootGroup("group_layout", stringResource(R.string.settings_group_layout), OwnTVIcon.LIST_GRID, stringResource(R.string.settings_group_summary_layout)),
+        quickLaunchRootRow(quickLaunchRowFocus) { saveScroll(); dialogReturn = quickLaunchRowFocus; showQuickLaunch = true },
         navigationRootRow(settingsVm, navigationRowFocus) { saveScroll(); dialogReturn = navigationRowFocus; showNavigation = true },
         liveLayoutRootRow(settingsVm, liveLayoutRowFocus) { saveScroll(); dialogReturn = liveLayoutRowFocus; showLiveLayout = true },
         *stageLayoutRows(settingsVm, stageSettings) { saveScroll(); dialogReturn = it }.toTypedArray(),
@@ -1021,6 +1025,7 @@ fun SettingsScreen(
             SettingsSearchEntry(stringResource(R.string.settings_group_sources), stringResource(R.string.settings_search_guide_logos), stringResource(R.string.settings_search_keywords_logos), OwnTVIcon.EPG, TileTone.SECONDARY) { open(SettingsTab.EPG) },
             SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_customize), stringResource(R.string.settings_search_keywords_customize), OwnTVIcon.SORT, TileTone.PRIMARY) { open(SettingsTab.CUSTOMIZE) },
             navigationSearchEntry(settingsVm) { saveScroll(); dialogReturn = searchFieldFocus; showNavigation = true },
+            quickLaunchSearchEntry { saveScroll(); dialogReturn = searchFieldFocus; showQuickLaunch = true },
             menuLabelsSearchEntry(settingsVm) { saveScroll(); dialogReturn = searchFieldFocus; showNavigation = true },
             liveLayoutSearchEntry(settingsVm) { saveScroll(); dialogReturn = searchFieldFocus; showLiveLayout = true },
             SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_live_opens_in), stringResource(R.string.settings_search_keywords_live_opens_in), OwnTVIcon.LIVE_TV, TileTone.PRIMARY) { saveScroll(); dialogReturn = searchFieldFocus; stageSettings.open = StageSettingsDialog.LIVE_OPENS_IN },
@@ -1359,6 +1364,10 @@ fun SettingsScreen(
     if (showNavigation) {
         NavigationPopupHost(settingsVm, onDismiss = { showNavigation = false })
     }
+    // Custom TV버전03: the 5-slot quick-launch manager (the same sheet the bottom bar's long press opens).
+    if (showQuickLaunch) {
+        tv.own.owntv.features.shell.components.QuickLaunchSheet(onDismiss = { showQuickLaunch = false })
+    }
     if (showVodLayout) VodLayoutDialog(settingsVm, vodLayout, onClose = { showVodLayout = false })
     if (showLiveLayout) LiveLayoutDialog(settingsVm, onClose = { showLiveLayout = false })
     StageSettingsDialogHost(settingsVm, stageSettings)
@@ -1508,6 +1517,38 @@ private fun VodLayoutDialog(
             onClose()
         },
         onDismiss = onClose,
+    )
+}
+
+/**
+ * Custom TV버전03: Layout → 빠른 실행 앱 — the 5 bottom-bar quick-launch slots. Its chip shows how
+ * many apps are chosen ("비어 있음" when none).
+ */
+@Composable
+private fun quickLaunchRootRow(focus: FocusRequester, onClick: () -> Unit): RootRow {
+    val slots = tv.own.owntv.features.shell.components.rememberQuickSlots()
+    return RootRow(
+        "quick_launch_apps", TileTone.PRIMARY, OwnTVIcon.TILES,
+        title = stringResource(R.string.app_quicklaunch_title),
+        desc = stringResource(R.string.app_quicklaunch_settings_line),
+        chip = if (slots.isEmpty()) stringResource(R.string.app_quicklaunch_count_empty)
+            else stringResource(R.string.app_quicklaunch_count, slots.size),
+        chipTone = TileTone.PRIMARY,
+        focus = focus,
+        onClick = onClick,
+    )
+}
+
+/** The quick-launch row's settings-search entry. */
+@Composable
+private fun quickLaunchSearchEntry(onClick: () -> Unit): SettingsSearchEntry {
+    val slots = tv.own.owntv.features.shell.components.rememberQuickSlots()
+    return SettingsSearchEntry(
+        stringResource(R.string.settings_group_layout), stringResource(R.string.app_quicklaunch_title),
+        stringResource(R.string.app_quicklaunch_search), OwnTVIcon.TILES, TileTone.PRIMARY,
+        chip = if (slots.isEmpty()) stringResource(R.string.app_quicklaunch_count_empty)
+            else stringResource(R.string.app_quicklaunch_count, slots.size),
+        chipTone = TileTone.PRIMARY, onClick = onClick,
     )
 }
 

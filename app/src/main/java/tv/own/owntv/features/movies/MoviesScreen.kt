@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -841,6 +842,7 @@ fun MoviesScreen(
                 selectedIndex = selectedIndex,
                 groupsHeading = groupsHeading,
                 sheet = true,
+                compact = true,
                 listState = catListState,
                 onSelect = onCategorySelect,
                 onLongSelect = onCategoryLongSelect,
@@ -850,13 +852,15 @@ fun MoviesScreen(
                 onRowFocused = { railFocusRow = null },
                 onRowFocus = { catFocusIndex = it },
                 sheetHint = stringResource(R.string.common_nav_movies),
+                // Custom TV버전03: compact floating panel in the bottom-left, above the bottom bar.
                 modifier = categoriesModifier
-                    .padding(start = fx(24), top = 24.mpx, bottom = 24.mpx)
+                    .align(Alignment.BottomStart)
+                    .padding(start = fx(24), bottom = 16.mpx)
                     .width(
                         // Panel widths › Categories sheet (Cinematic): its own % of the screen, as Live TV's Stage sheet.
                         if (panelShares != null && cinematic) screenW * (cinematicSheetPct / 100f) else fx(450),
                     )
-                    .fillMaxHeight(),
+                    .heightIn(max = maxHeight * 0.62f),
             )
         }
     }

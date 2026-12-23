@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -926,6 +927,7 @@ fun LiveScreen(
                 selectedIndex = selectedIndex,
                 groupsHeading = groupsHeading,
                 sheet = true,
+                compact = true,
                 listState = catListState,
                 onSelect = onCategorySelect,
                 onLongSelect = onCategoryLongSelect,
@@ -936,10 +938,14 @@ fun LiveScreen(
                 onRowFocus = { catFocusIndex = it },
                 searchQuery = categoryQuery,
                 onSearchQueryChange = vm::setCategoryQuery,
+                // Custom TV버전03: compact floating panel in the bottom-left, clearly above the bottom
+                // pill bar (the content area already ends above it), capped at 62% of the height so
+                // the category picker never covers the whole screen (the owner's Mobile 버전16 look).
                 modifier = categoriesModifier
-                    .padding(start = fx(24), top = 24.mpx, bottom = 24.mpx)
+                    .align(Alignment.BottomStart)
+                    .padding(start = fx(24), bottom = 16.mpx)
                     .width(sheetW)
-                    .fillMaxHeight(),
+                    .heightIn(max = maxHeight * 0.62f),
             )
         }
     }

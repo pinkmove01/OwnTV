@@ -1,9 +1,6 @@
 package tv.own.owntv.features.shell.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
@@ -37,13 +34,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,6 +45,7 @@ import kotlinx.coroutines.launch
 import tv.own.owntv.R
 import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.stage.stageBottomBarRim
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
@@ -71,8 +64,10 @@ val BottomBarReserve = 124.mpx
 /** The pill's corner radius: a full capsule end. */
 private val BottomBarRadius = 46.mpx
 
-/** The quiet purple → pink rim drawn around the outer pill only (owner's Mobile 버전14 look). */
-private val BottomBarRim = listOf(Color(0xFF9B6BFF), Color(0xFFD851DC), Color(0xFFFF7AA8))
+/**
+ * Custom TV버전03: the outer rim colour moved to lime green (#9BFF6A) — see
+ * [stageBottomBarRim] in StageDraw.kt (the owner's Mobile 버전16 look).
+ */
 
 /**
  * What the bar's "Now Playing" cell shows: whether Audio Mode is running (its equaliser mark) and
@@ -98,11 +93,12 @@ val StageContentTop = 110.mpx
  *
  * - Every destination the rail carried is still here (Search, Home, Live TV, Sports, the TV Guide,
  *   Movies, Series, Downloads, Files, More), plus the Now Playing cell while a mini/audio player is
- *   docked, the profile (OK switches profile, a long press picks the avatar) and the red 타이젠튜브
- *   button at the far right that launches TizenTube Cobalt directly.
- * - The subtle purple → pink gradient rim is drawn on the outer pill only. Inside, the selected tab
- *   carries a soft translucent grey pill fill (no coloured rim on individual tabs, as the owner asked
- *   for the Mobile 버전14 look); the tab that currently holds D-pad focus brightens its fill and ink.
+ *   docked, the profile (OK switches profile, a long press picks the avatar) and — Custom TV버전03 —
+ *   the 5 quick-launch app slots with a `+` chip at the far right (OK launches the app, a long press
+ *   opens the slot manager; the owner's Mobile 버전15/16 slots).
+ * - The outer pill's rim is the clean lime green (#9BFF6A, alpha 0.80) of Mobile 버전16
+ *   ([stageBottomBarRim]). Inside, the selected tab carries a soft translucent grey pill fill (no
+ *   coloured rim on individual tabs); the tab that currently holds D-pad focus brightens its fill and ink.
  * - D-pad: ◀ ▶ move across the cells; at either end the move is cancelled (no dead end). ▲ from
  *   anywhere on the bar returns focus to the content (through the screen's own entry hook when it has
  *   one, exactly as ▶ out of the old rail did). The shell routes ▼ from the content into this bar.
@@ -127,10 +123,13 @@ fun StageBottomBar(
     onFocused: () -> Unit,
     nowPlaying: NowPlayingRail?,
     onNowPlaying: () -> Unit,
+    /** Custom TV버전03: opens the quick-launch sheet — a slot index for the app picker, null for the manager. */
+    onQuickLaunch: (Int?) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var hasFocus by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val quickSlots = rememberQuickSlots()
     // Search, Settings and More all land on a bar item: Search has its own, Settings lives behind More.
     val focusSection = when {
         selected == MainSection.SETTINGS || selected == MainSection.MORE -> MainSection.MORE
@@ -138,9 +137,6 @@ fun StageBottomBar(
         else -> StageRailOrder.firstOrNull { it in visibleSections } ?: MainSection.MORE
     }
     val items = StageRailOrder.filter { it == MainSection.SEARCH || it in visibleSections } + MainSection.MORE
-    val shape = RoundedCornerShape(BottomBarRadius)
-    val rimBrush = Brush.horizontalGradient(BottomBarRim.map { it.copy(alpha = 0.62f) })
-    val tizenLabel = stringResource(R.string.tizen_tube_label)
     val upToContent: () -> Unit = {
         scope.launch {
             withFrameNanos { }
@@ -153,9 +149,9 @@ fun StageBottomBar(
             modifier = Modifier
                 .fillMaxWidth(0.96f)
                 .height(BottomBarHeight)
-                // Colourless translucent glass pane, then the quiet purple → pink rim on the outer pill.
+                // Colourless translucent glass pane, then the clean lime-green rim on the outer pill.
                 .stageGlass(BottomBarRadius, overContent = true)
-                .border(BorderStroke(2.mpx, rimBrush), shape)
+                .stageBottomBarRim(BottomBarRadius)
                 .padding(horizontal = 12.mpx)
                 .focusGroup()
                 .onFocusChanged { state ->
@@ -223,13 +219,22 @@ fun StageBottomBar(
                 onLongClick = onPickAvatar,
             )
             BarDivider()
-            // Custom TV버전02: right end of the bar — launches the installed TizenTube Cobalt app.
-            BottomBarCell(
-                label = tizenLabel,
-                selected = false,
-                onClick = { launchTizenTube(context) },
-                modifier = Modifier.weight((tizenLabel.length + 3).toFloat()),
-            ) { _ -> TizenTubeMark(Modifier.size(28.mpx)) }
+            // Custom TV버전03: right end of the bar — up to 5 quick-launch app slots (real launcher
+            // icons only) plus a `+` chip while there is room for another app. OK launches, a long
+            // press opens the slot manager, `+` picks the app for the next empty slot.
+            quickSlots.forEach { pkg ->
+                QuickLaunchSlotChip(
+                    pkg = pkg,
+                    onLaunch = { launchQuickApp(context, pkg) },
+                    onLongPress = { onQuickLaunch(null) },
+                )
+            }
+            if (quickSlots.size < MaxQuickSlots) {
+                QuickLaunchAddChip(
+                    onClick = { onQuickLaunch(quickSlots.size) },
+                    onLongPress = { onQuickLaunch(null) },
+                )
+            }
         }
     }
 }
@@ -359,43 +364,6 @@ private fun BottomBarProfile(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 150.mpx),
         )
-    }
-}
-
-/** The 타이젠튜브 badge red (deeper than the YouTube mark it must not pretend to be). */
-private val TizenTubeRed = Color(0xFFE0283C)
-
-/**
- * Custom TV버전02: a small red TV with an antenna and a white play triangle — a clean badge that is
- * recognizable as 타이젠튜브 (TizenTube) and is deliberately not the official YouTube mark.
- */
-@Composable
-fun TizenTubeMark(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val top = h * 0.24f
-        val bodyH = h * 0.66f
-        val r = bodyH * 0.26f
-        // Antenna: two short strokes above the set.
-        val antenna = w * 0.07f
-        drawLine(TizenTubeRed, Offset(w * 0.38f, top), Offset(w * 0.22f, 0f), strokeWidth = antenna, cap = StrokeCap.Round)
-        drawLine(TizenTubeRed, Offset(w * 0.62f, top), Offset(w * 0.78f, 0f), strokeWidth = antenna, cap = StrokeCap.Round)
-        // The red TV body.
-        drawRoundRect(
-            color = TizenTubeRed,
-            topLeft = Offset(0f, top),
-            size = Size(w, bodyH),
-            cornerRadius = CornerRadius(r, r),
-        )
-        // White play triangle.
-        val play = Path().apply {
-            moveTo(w * 0.41f, top + bodyH * 0.26f)
-            lineTo(w * 0.65f, top + bodyH * 0.50f)
-            lineTo(w * 0.41f, top + bodyH * 0.74f)
-            close()
-        }
-        drawPath(play, Color.White)
     }
 }
 

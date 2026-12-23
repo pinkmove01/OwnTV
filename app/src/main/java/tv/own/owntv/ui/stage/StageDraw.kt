@@ -135,6 +135,22 @@ fun stageRimBrush(alpha: Float = 0.62f): Brush = Brush.horizontalGradient(
 )
 
 /**
+ * Custom TV버전03: the bottom navigation bar's outer rim — a clean bright lime green (#9BFF6A)
+ * instead of the purple → pink focus rim, the owner's Mobile 버전16 look. Drawn just inside the
+ * whole pill's edge (a thin inner ring, like the mobile `stageBottomBarRim`).
+ */
+private val BottomBarLime = Color(0xFF9BFF6A)
+private const val BOTTOM_BAR_RIM_ALPHA = 0.80f
+private val BottomBarRimStroke = 2.mpx
+
+@Composable
+fun Modifier.stageBottomBarRim(radius: Dp): Modifier {
+    val rim = BottomBarLime.copy(alpha = BOTTOM_BAR_RIM_ALPHA)
+    val stroke = BottomBarRimStroke
+    return drawBehind { drawInnerRing(rim, stroke.toPx(), radius.toPx()) }
+}
+
+/**
  * The page behind a Stage screen (`.mine .bg`), following Glass & background:
  * - Stage colours: three soft lights over a dark 160° wash (the accent light is the switchable one);
  * - Plain: #070B0A, with Accent light a faint 7% accent light (today's Glass-off page);

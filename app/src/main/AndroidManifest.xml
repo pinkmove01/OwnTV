@@ -115,9 +115,37 @@
         <package android:name="com.miui.videoplayer" />
         <package android:name="com.google.android.videos" />
         <package android:name="com.huawei.hwvideo" />
-        <!-- Custom TV버전02: the bottom bar's 타이젠튜브 button launches the installed TizenTube
-             Cobalt app straight through PackageManager; Android 11+ only resolves a package named here. -->
+        <!-- Custom TV버전03: the bottom bar's 5 quick-launch slots ask which apps have a launcher
+             icon, so the picker offers every installed app (LAUNCHER for phones/tablets,
+             LEANBACK_LAUNCHER for Android TV apps) and starts one by package. Intent queries plus
+             the popular streaming packages named below so TizenTube Cobalt and the rest always
+             appear in the picker — no QUERY_ALL_PACKAGES. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+        <!-- Custom TV버전02/03: 타이젠튜브 (TizenTube Cobalt), probed directly by QuickLaunch. -->
         <package android:name="io.gh.reisxd.tizentube.cobalt" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="app.revanced.android.youtube" />
+        <package android:name="com.vanced.android.youtube" />
+        <package android:name="app.morphe.android.youtube" />
+        <package android:name="com.google.android.apps.youtube.kids" />
+        <package android:name="kr.co.captv.pooqV2" />
+        <package android:name="net.cj.cjhv.gs.tving" />
+        <package android:name="com.netflix.mediaclient" />
+        <package android:name="com.coupang.mobile.play" />
+        <package android:name="com.disney.disneyplus" />
+        <package android:name="com.frograms.wplay" />
+        <package android:name="kr.co.nowcom.mobile.afreeca" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.iloen.melon" />
+        <package android:name="org.jellyfin.androidtv" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>

@@ -52,6 +52,7 @@ import tv.own.owntv.ui.components.LocalTvImeWatcher
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.LocalStagePalette
+import tv.own.owntv.ui.theme.LocalStageCompact
 import androidx.compose.foundation.border
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
@@ -80,6 +81,9 @@ fun StageSearchField(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pillFocused by interaction.collectIsFocusedAsState()
+    // Custom TV버전03: smaller type and icon inside the compact floating category panel.
+    val compact = LocalStageCompact.current
+    val fieldTextSize = if (compact) 16 else 18
     var editing by remember { mutableStateOf(false) }
     // After the page's own focus restore has run, so it cannot take the field straight back.
     LaunchedEffect(autoEdit) { if (autoEdit) { kotlinx.coroutines.delay(250); editing = true } }
@@ -119,13 +123,13 @@ fun StageSearchField(
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(12.mpx),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.mpx else 12.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OwnTVIcon(OwnTVIcon.SEARCH, if (pillFocused || editing) StageColors.Text else StageColors.Dim, Modifier.size(18.mpx))
+            OwnTVIcon(OwnTVIcon.SEARCH, if (pillFocused || editing) StageColors.Text else StageColors.Dim, Modifier.size(if (compact) 15.mpx else 18.mpx))
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) {
-                    Text(placeholder, style = stageText(18, 400), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(placeholder, style = stageText(fieldTextSize, 400), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
                     value = query,
@@ -148,7 +152,7 @@ fun StageSearchField(
                                 false
                             }
                         },
-                    textStyle = stageText(18, 500).copy(color = StageColors.Text),
+                    textStyle = stageText(fieldTextSize, 500).copy(color = StageColors.Text),
                     singleLine = true,
                     cursorBrush = SolidColor(stageAccent.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

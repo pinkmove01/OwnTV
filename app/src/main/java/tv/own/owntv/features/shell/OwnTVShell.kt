@@ -167,6 +167,10 @@ fun OwnTVShell(
     var showAvatarPicker by remember { mutableStateOf(false) }
     var showAvatarChooser by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
+    // Custom TV버전03: the bottom bar's quick-launch sheet — null slot = the 1~5 slot manager,
+    // a slot index = the installed-app picker for that slot.
+    var quickLaunchOpen by remember { mutableStateOf(false) }
+    var quickLaunchPickSlot by remember { mutableStateOf<Int?>(null) }
     // Held by the Activity-scoped ShellViewModel, so a recreation (a script-family language switch)
     // does not close a film that is playing.
     val shellVm = org.koin.androidx.compose.koinViewModel<ShellViewModel>()
@@ -1635,6 +1639,7 @@ fun OwnTVShell(
                 onFocused = { focusedLayer = ShellLayer.SIDEBAR },
                 nowPlaying = nowPlayingRail,
                 onNowPlaying = enterNowPlaying,
+                onQuickLaunch = { slot -> quickLaunchPickSlot = slot; quickLaunchOpen = true },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
           }
@@ -2253,6 +2258,13 @@ fun OwnTVShell(
                 onDismiss = { showPlaylistPicker = false },
             )
         }
+    }
+    // Custom TV버전03: the bottom bar's quick-launch slot manager / app picker (shared with Settings).
+    if (quickLaunchOpen) {
+        tv.own.owntv.features.shell.components.QuickLaunchSheet(
+            onDismiss = { quickLaunchOpen = false; quickLaunchPickSlot = null },
+            initialPickSlot = quickLaunchPickSlot,
+        )
     }
 
     // A Guide auto-match keeps running when the Guide is left, and its review waits there for the

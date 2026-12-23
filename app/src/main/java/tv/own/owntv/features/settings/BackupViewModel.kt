@@ -20,6 +20,8 @@ class BackupViewModel(
     private val settings: tv.own.owntv.core.settings.SettingsRepository,
     private val companion: tv.own.owntv.core.companion.CompanionController,
     private val protection: tv.own.owntv.core.profile.ProfileProtection,
+    // Custom TV버전03: BackupExtras needs the app context for the quick-launch SharedPreferences.
+    private val appContext: android.content.Context,
 ) : ViewModel() {
 
     // ---- Remote restore: another device uploads a backup JSON to the TV over the LAN companion server. ----
@@ -39,7 +41,12 @@ class BackupViewModel(
     fun exportRemote(sections: Set<BackupManager.Section>, backupPassword: String?, profileIds: Set<Long>) {
         viewModelScope.launch {
             _state.value = State.Working
-            backup.export(companion.backupExportDir, sections, backupPassword, profileIds).fold(
+            // Custom TV버전03: add the saved API keys and quick-launch slots before it is served.
+            backup.export(companion.backupExportDir, sections, backupPassword, profileIds).mapCatching { path ->
+                val file = File(path)
+                BackupExtras.inject(file, backupPassword, settings, appContext).getOrThrow()
+                path
+            }.fold(
                 onSuccess = { path ->
                     companion.startForBackupDownload(tv.own.owntv.core.companion.CompanionLink.DEFAULT_PORT, File(path))
                     _state.value = State.Idle
@@ -151,7 +158,12 @@ class BackupViewModel(
     fun export(folder: File, sections: Set<BackupManager.Section>, backupPassword: String?, profileIds: Set<Long>) {
         viewModelScope.launch {
             _state.value = State.Working
-            backup.export(folder, sections, backupPassword, profileIds).fold(
+            // Custom TV버전03: add the saved API keys and quick-launch slots to the backup file.
+            backup.export(folder, sections, backupPassword, profileIds).mapCatching { path ->
+                val file = File(path)
+                BackupExtras.inject(file, backupPassword, settings, appContext).getOrThrow()
+                path
+            }.fold(
                 onSuccess = {
                     _state.value = State.Done(DoneKind.EXPORTED, path = it, passwordsOmitted = backupPassword.isNullOrBlank())
                 },
@@ -222,6 +234,8 @@ class BackupViewModel(
             }
             backup.import(file, sections, backupPassword, deviceSettings = deviceSettings, profileChoices = choices.orEmpty()).fold(
                 onSuccess = { summary ->
+                    // Custom TV버전03: the quick-launch slots ride in the file's "quickLaunch" (older files skip).
+                    BackupExtras.restore(file, backupPassword, appContext)
                     _restoredIcon.value = settings.appIcon.first()
                     _state.value = State.Done(
                         DoneKind.RESTORED,

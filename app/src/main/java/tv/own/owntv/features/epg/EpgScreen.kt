@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -749,6 +750,7 @@ fun EpgScreen(
                 selectedIndex = railItems.indexOfFirst { it.key == (categoryKey ?: LiveKey.All) }.coerceAtLeast(0),
                 groupsHeading = groupsHeading,
                 sheet = true,
+                compact = true,
                 listState = catListState,
                 onSelect = { idx ->
                     railItems.getOrNull(idx)?.key?.let { key ->
@@ -770,9 +772,10 @@ fun EpgScreen(
                 sheetTitle = stringResource(R.string.content_epg_guide_category),
                 sheetHint = stringResource(R.string.content_epg_category_hint),
                 modifier = Modifier
-                    .padding(start = fx(24), top = 24.mpx, bottom = 24.mpx)
+                    .align(Alignment.BottomStart)
+                    .padding(start = fx(24), bottom = 16.mpx)
                     .width(fx(450))
-                    .fillMaxHeight()
+                    .heightIn(max = maxHeight * 0.62f)
                     .onFocusChanged {
                         // Closes when focus leaves it — not on the "unfocused" report every node gets when it attaches.
                         if (it.hasFocus) sheetHadFocus = true else if (sheetHadFocus && sheetOpen) sheetOpen = false

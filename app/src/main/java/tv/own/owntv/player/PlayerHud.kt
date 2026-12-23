@@ -296,13 +296,28 @@ fun PlayerHud(
     // end of the file, or at the start of the end credits when they are known — counts down to the
     // advance, and offers Play now / Cancel. Skipping the end credits automatically shows a short
     // notice instead, which any key turns into watching the credits.
+    // Custom TV버전03: a new episode (or reaching the last one, or another item) starts with the
+    // card undismissed again.
+    val itemMeta by player.currentMeta.collectAsStateWithLifecycle()
+    val itemKey = itemMeta.contentKey ?: itemMeta.trackKey ?: itemMeta.title
     var autoNextDismissed by remember { mutableStateOf(false) }
-    // Re-arm when the queued next episode changes (i.e. after an advance to a new item).
-    LaunchedEffect(nextUpTitle, nav.hasNext) { autoNextDismissed = false }
+    LaunchedEffect(nextUpTitle, nav.hasNext, itemKey) { autoNextDismissed = false }
     // Derived, so the root recomposes when the card appears or goes, not on every position tick.
-    val msToAdvance: () -> Long = { if (!isLive && duration > 0L) upNext.advanceAtMs - position.value else Long.MAX_VALUE }
-    val nextCardDue by remember(isLive, duration, upNext) {
-        derivedStateOf { !isLive && duration > 0L && position.value >= upNext.cardAtMs && msToAdvance() >= 0L }
+    // Custom TV버전03: never show "다음 에피소드까지 30초" right on start. Core's up-next state can
+    // carry cardAtMs = 0 before the stream length is known, which used to satisfy the countdown at
+    // position 0. Require a real duration (> 1 minute), playback past the first 30 seconds, a
+    // positive card/advance time, and the remainder inside the countdown window (the owner's
+    // Mobile 버전15 guard).
+    val msToAdvance: () -> Long = { if (!isLive && duration > 60_000L) upNext.advanceAtMs - position.value else Long.MAX_VALUE }
+    val nextCardDue by remember(isLive, duration, upNext, itemKey) {
+        derivedStateOf {
+            val pos = position.value
+            if (isLive || duration <= 60_000L || pos < 30_000L) return@derivedStateOf false
+            if (upNext.cardAtMs <= 0L || upNext.advanceAtMs <= 0L) return@derivedStateOf false
+            val remaining = duration - pos
+            val toAdvance = upNext.advanceAtMs - pos
+            remaining in 1L..60_000L && pos >= upNext.cardAtMs && toAdvance in 0L..30_000L
+        }
     }
     val nextDue = !isLive && error == null && nav.hasNext && nextUpTitle != null && !stopsAtItemEnd &&
         nextCardDue && !autoNextDismissed
@@ -1033,7 +1048,9 @@ fun PlayerHud(
             }
             val subDelay by player.subDelayMs.collectAsStateWithLifecycle()
             TrackDialog(
-                stringResource(R.string.player_subtitles), subTracks,
+                // Custom TV버전03: no 자막 heading at the top of the subtitles sheet; the OpenSubtitles
+                // search pill + folder button sit there instead and 꺼짐 moved down above 자막 추가.
+                null, subTracks,
                 onSelect = { player.selectSubtitle(it.mpvId); dialog = HudDialog.NONE },
                 onOff = { player.disableSubtitles(); dialog = HudDialog.NONE },
                 onDismiss = { dialog = HudDialog.NONE },
@@ -1045,6 +1062,7 @@ fun PlayerHud(
                 subDelayMs = subDelay,
                 onAdjustSubDelay = if (player.subtitleTimingAvailable()) player::adjustSubtitleDelay else null,
                 onResetSubDelay = player::resetSubtitleDelay,
+                offAtBottom = true,
             )
         }
         HudDialog.SPEED -> SpeedDialog(current = speed, onSelect = { player.setSpeed(it); dialog = HudDialog.NONE }, onDismiss = { dialog = HudDialog.NONE })
