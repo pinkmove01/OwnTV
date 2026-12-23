@@ -165,7 +165,7 @@ fun HomeScreen(
     previewEnabled: Boolean = true,
     firstRowFocusRequester: FocusRequester? = null,
     /** The content's left edge: beside the resting capsule (150), or 64 inside a docked rail's reserve. */
-    contentStart: Dp = 150.mpx,
+    contentStart: Dp = 64.mpx,
     /**
      * Hands the shell Home's own way in, for ▶ out of the rail: the control that last had focus, or Play.
      * (A plain request on the content area drills to the nearest card instead.) Null on leaving.
@@ -1199,7 +1199,7 @@ private fun KeepWatchingRow(
         if (rowHasFocus) runCatching { firstFocusRequester.requestFocus() }
     }
     Column(modifier) {
-        HomeRowHeader(title, small = if (big) null else items.size.toString(), start = start, big = big)
+        HomeRowHeader(title, small = null, start = start, big = big)
         LazyRow(
             state = listState,
             horizontalArrangement = Arrangement.spacedBy((if (big) 24 else 20).mpx),
@@ -1337,7 +1337,7 @@ private fun ContinuePosterRow(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        HomeRowHeader(title, small = items.size.toString(), start = start)
+        HomeRowHeader(title, small = null, start = start)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(20.mpx),
             contentPadding = PaddingValues(start = start, end = 64.mpx),
@@ -1377,7 +1377,7 @@ private fun <T> FavoritePosterRow(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        HomeRowHeader(title, small = items.size.toString(), start = start)
+        HomeRowHeader(title, small = null, start = start)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(20.mpx),
             contentPadding = PaddingValues(start = start, end = 64.mpx),

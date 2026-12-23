@@ -415,12 +415,17 @@ internal fun FavouritesPage(
     }
 }
 
-/** `.rowh`: a 26/800 heading with an optional dim 17/700 word ("Live TV  On now"), 16 above the row. */
+/** `.rowh`: a 26/800 heading with an optional dim 17/700 word ("Live TV  On now"), 16 above the row.
+ *  Custom TV버전02: the heading is the outlined section title (white fill, subtle purple stroke). */
 @Composable
 private fun RowHead(title: String, small: String?, top: Dp) {
-    Row(Modifier.padding(top = top, bottom = 16.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-        Text(title, style = stageText(26, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline())
-        if (small != null) Text(small, style = stageText(17, 700), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline())
+    Row(
+        Modifier.padding(top = top, bottom = 16.mpx),
+        horizontalArrangement = Arrangement.spacedBy(14.mpx),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tv.own.owntv.ui.stage.StageOutlinedTitle(text = title, style = stageText(26, 800))
+        if (small != null) Text(small, style = stageText(17, 700), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

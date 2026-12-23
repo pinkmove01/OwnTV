@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -106,6 +107,32 @@ fun DrawScope.drawInnerRing(color: Color, width: Float, radius: Float) {
         style = Stroke(width),
     )
 }
+
+/** The same inset ring painted with a [brush] (the purple → pink focus rim of TV버전02). */
+fun DrawScope.drawInnerRing(brush: Brush, width: Float, radius: Float) {
+    val half = width / 2f
+    val r = roundRect(size.toRect(), -half, radius)
+    drawRoundRect(
+        brush = brush,
+        topLeft = Offset(r.left, r.top),
+        size = Size(r.width, r.height),
+        cornerRadius = r.topLeftCornerRadius,
+        style = Stroke(width),
+    )
+}
+
+/**
+ * Custom TV버전02: the quiet purple → pink rim (the owner's Mobile 버전14 look) used for focus on
+ * list rows and around the bottom bar's outer pill.
+ */
+private val StageRimPurple = Color(0xFF9B6BFF)
+private val StageRimPink = Color(0xFFD851DC)
+private val StageRimRose = Color(0xFFFF7AA8)
+
+/** The purple → pink brush of the quiet rim, at [alpha]. */
+fun stageRimBrush(alpha: Float = 0.62f): Brush = Brush.horizontalGradient(
+    listOf(StageRimPurple, StageRimPink, StageRimRose).map { it.copy(alpha = alpha) },
+)
 
 /**
  * The page behind a Stage screen (`.mine .bg`), following Glass & background:

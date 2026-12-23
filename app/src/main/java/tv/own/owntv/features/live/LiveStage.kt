@@ -70,6 +70,7 @@ import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
+import tv.own.owntv.ui.components.trapUpFocusExit
 import tv.own.owntv.ui.components.trapVerticalFocusExit
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.shownColor
@@ -158,7 +159,7 @@ internal fun LiveStageRow(
             Text(
                 channel.number?.toString().orEmpty(),
                 style = stageText(20, 600).copy(textAlign = TextAlign.End, fontFeatureSettings = Tabular),
-                color = if (focused) stageTone(Color(0xFFE6F2EE), StageColors.FxLine) else StageColors.Dim,
+                color = if (focused) StageColors.FxLine else StageColors.Dim,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.width(50.mpx),
             )
@@ -566,7 +567,9 @@ internal fun LiveCategories(
                         }
                     }
                 }
-                .trapVerticalFocusExit()
+                // Custom TV버전02: the browse column lets ▼ leave at its bottom (to the bottom bar);
+                // the player's sheet keeps the old vertical trap.
+                .then(if (sheet) Modifier.trapVerticalFocusExit() else Modifier.trapUpFocusExit())
                 .focusGroup(),
             // Room for the 2 px outer focus ring, which the list would otherwise clip.
             contentPadding = PaddingValues(start = 4.mpx, end = 4.mpx, top = 4.mpx, bottom = 8.mpx),
@@ -611,7 +614,7 @@ internal fun LiveCategories(
                             selected = selected,
                             maxLines = 2,
                             tags = if (entry.name?.tags.isNullOrEmpty()) null else { focused ->
-                                entry.name.tags.forEach { StageTag(it, onAccent = if (focused) a.onAccent else null) }
+                                entry.name.tags.forEach { StageTag(it) }
                             },
                             trailing = entry.mark?.let { m -> { _ -> StagePlaylistMark(m) } },
                             onLongClick = { onLongSelect(index) },
@@ -645,6 +648,9 @@ private fun LiveColumnItem(
         onClick = onClick,
         onLongClick = onLongClick,
         radius = 15.mpx,
+        // Custom TV버전02: the selected / focused category row keeps the mint text on the quiet
+        // purple → pink rim (no accent fill), matching the owner's Mobile 버전14 look.
+        focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
         modifier = modifier.fillMaxWidth().padding(bottom = 2.mpx).heightIn(min = 52.mpx)
             .then(if (selected) Modifier.stageSelectedBar(a.accent, 14.mpx) else Modifier),
     ) { focused ->
@@ -653,7 +659,7 @@ private fun LiveColumnItem(
             horizontalArrangement = Arrangement.spacedBy(12.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val on = if (focused) a.onAccent else null
+            val on = if (focused) a.accent else null
             entry.icon?.let { OwnTVIcon(it, on ?: StageColors.Muted, Modifier.size(20.mpx)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.mpx)) {
                 Text(

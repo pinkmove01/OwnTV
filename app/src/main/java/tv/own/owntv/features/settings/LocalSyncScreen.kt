@@ -63,7 +63,7 @@ import tv.own.owntv.core.sync.local.shortCodes
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberDialogFocusRestore
 import tv.own.owntv.ui.components.restoreAfterDialogClose
-import tv.own.owntv.ui.components.trapVerticalFocusExit
+import tv.own.owntv.ui.components.trapUpFocusExit
 import tv.own.owntv.ui.theme.animationsOn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -146,7 +146,7 @@ fun LocalSyncScreen(
         modifier = modifier
             .verticalScroll(scrollState)
             .focusGroup()
-            .trapVerticalFocusExit(),
+            .trapUpFocusExit(),
     ) {
         Text(stringResource(R.string.local_sync_title), style = stageText(42, 800, (-1).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(stringResource(R.string.more_sync_description), style = stageText(18, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx))

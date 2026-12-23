@@ -264,7 +264,8 @@ private fun ArrangeMenuRow(
             Text(
                 label, style = tv.own.owntv.ui.theme.stageText(18, 600),
                 color = when {
-                    picked || focused -> tv.own.owntv.ui.theme.StageColors.Text
+                    // Custom TV버전02: a focused (or carried) list row shows mint text.
+                    picked || focused -> tv.own.owntv.ui.theme.StageColors.FxText
                     hidden -> tv.own.owntv.ui.theme.StageColors.Dim
                     else -> tv.own.owntv.ui.theme.StageColors.Muted
                 },

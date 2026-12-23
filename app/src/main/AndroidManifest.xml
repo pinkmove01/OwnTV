@@ -115,6 +115,9 @@
         <package android:name="com.miui.videoplayer" />
         <package android:name="com.google.android.videos" />
         <package android:name="com.huawei.hwvideo" />
+        <!-- Custom TV버전02: the bottom bar's 타이젠튜브 button launches the installed TizenTube
+             Cobalt app straight through PackageManager; Android 11+ only resolves a package named here. -->
+        <package android:name="io.gh.reisxd.tizentube.cobalt" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>

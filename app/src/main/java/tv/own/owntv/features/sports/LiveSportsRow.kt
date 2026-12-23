@@ -49,7 +49,10 @@ fun LiveSportsRow(
             horizontalArrangement = Arrangement.spacedBy(15.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.sports_title), style = stageText(26, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            tv.own.owntv.ui.stage.StageOutlinedTitle(
+                text = stringResource(R.string.sports_title),
+                style = stageText(26, 800),
+            )
         }
         LazyRow(
             Modifier.focusRestorer().focusGroup(),

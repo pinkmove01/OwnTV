@@ -51,6 +51,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
@@ -72,7 +76,8 @@ import tv.own.owntv.ui.theme.stageText
  * The Stage component set (the design's `.mine` classes). Idle = nothing, selected = accent text + dot or bar,
  * focused = the one loud thing, in one of four treatments:
  *
- *  FX       rows and cards: accent 34%→14% sweep, 2 px focus ring inside, 44 px accent glow.
+ *  FX       rows and cards: the quiet purple → pink rim (Custom TV버전02, the owner's Mobile 버전14
+ *           look) and, for the row text, the mint accent — the old accent sweep and glow are gone.
  *  FILLED   menu items, sheet items, pills, tools, cells: accent fill, 2 px focus ring outside, glow.
  *  PRIMARY  buttons: accent fill, 3 px ring outside, a larger glow, lifted to 1.04.
  *  POSTER   posters: 3 px focus ring + 4 px accent-35% ring outside, glow, lifted to 1.08.
@@ -91,12 +96,9 @@ private fun Modifier.stageFocusDecor(style: StageFocus, radius: Dp, a: StageAcce
         // `.mine.light`: the accent is the ring, set off from the item by a page-coloured gap.
         when (style) {
             StageFocus.FX -> {
-                drawBoxShadow(a.accent.copy(alpha = 0.18f), 30 * px, r, dy = 10 * px)
-                drawRoundRect(
-                    Brush.horizontalGradient(listOf(a.accent.copy(alpha = 0.18f), a.accent.copy(alpha = 0.06f))),
-                    cornerRadius = CornerRadius(r),
-                )
-                drawInnerRing(a.accent, 2.5f * px, r)
+                // Custom TV버전02: rows take the quiet purple → pink rim only — no accent wash and
+                // no glow — so the focused row's mint text stays crisp (Mobile 버전14 look).
+                drawInnerRing(stageRimBrush(), 3 * px, r)
             }
             StageFocus.FILLED, StageFocus.PRIMARY -> {
                 drawBoxShadow(a.accent.copy(alpha = 0.3f), 30 * px, r, dy = 12 * px)
@@ -114,13 +116,9 @@ private fun Modifier.stageFocusDecor(style: StageFocus, radius: Dp, a: StageAcce
     }
     when (style) {
         StageFocus.FX -> {
-            drawBoxShadow(a.accent.copy(alpha = 0.28f), 44 * px, r)
-            // A row-sized sweep: small enough to stay a brush (see GradientTextures).
-            drawRoundRect(
-                Brush.horizontalGradient(listOf(a.accent.copy(alpha = 0.34f), a.accent.copy(alpha = 0.14f))),
-                cornerRadius = CornerRadius(r),
-            )
-            drawInnerRing(a.focus, 2 * px, r)
+            // Custom TV버전02: the quiet purple → pink rim only (the accent sweep, glow and ring are
+            // gone), as on Mobile 버전09–14; list rows draw their focused text in the mint accent.
+            drawInnerRing(stageRimBrush(), 3 * px, r)
         }
         StageFocus.FILLED -> {
             drawBoxShadow(a.accent.copy(alpha = 0.35f), 30 * px, r, dy = 10 * px)
@@ -603,6 +601,28 @@ fun StageGroupLabel(text: String, sheet: Boolean = false) {
 }
 
 /**
+ * Custom TV버전02: a Stage section title — filled with the page's text colour and ringed by a thin
+ * purple outline (#D851DC at 78%), the owner's Mobile 버전14/13 look (`StageOutlinedTitle` there).
+ * Drawn as two layers in one Box: the outlined Text underneath, the filled Text on top; the stroke
+ * has round joins so Hangul jamo stay crisp.
+ */
+@Composable
+fun StageOutlinedTitle(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    fill: Color = StageColors.Text,
+) {
+    val outline = Color(0xFFD851DC).copy(alpha = 0.78f)
+    val strokeWidth = with(LocalDensity.current) { 2.6.mpx.toPx() }
+    val outlineStyle = style.copy(drawStyle = Stroke(width = strokeWidth, join = StrokeJoin.Round))
+    Box(modifier) {
+        Text(text = text, style = outlineStyle, color = outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = text, style = style, color = fill, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
  * `.menu .mi`: 50 high, 19/600, a 21 px muted icon, an optional dim value on the right ("7 days") or
  * an accent ✓ when [checked]. [enabled] = false dims it to 45% ("Record from catch-up").
  */
@@ -623,6 +643,7 @@ fun StageMenuItem(
     StageSurface(
         onClick = onClick,
         radius = StageRadii.MenuItem,
+        focusStyle = StageFocus.FX,
         modifier = modifier.fillMaxWidth().height(50.mpx).alpha(if (enabled) 1f else 0.45f),
         enabled = enabled,
     ) { focused ->
@@ -631,7 +652,8 @@ fun StageMenuItem(
             horizontalArrangement = Arrangement.spacedBy(14.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val on = if (focused) a.onAccent else null
+            // Custom TV버전02: focused rows show mint text on the quiet rim (Mobile 버전14 look).
+            val on = if (focused) a.accent else null
             if (icon != null) StageIcon(icon, on ?: StageColors.Muted, 21.mpx, iconFilled)
             leading?.invoke()
             Text(text, style = stageText(19, 600), color = on ?: StageColors.MenuItemText, maxLines = 1,
@@ -665,6 +687,7 @@ fun StageSheetItem(
         onClick = onClick,
         onLongClick = onLongClick,
         radius = StageRadii.SheetItem,
+        focusStyle = StageFocus.FX,
         modifier = modifier.fillMaxWidth().then(if (maxLines > 1) Modifier.heightIn(min = 56.mpx) else Modifier.height(56.mpx)),
     ) { focused ->
         Row(
@@ -672,7 +695,8 @@ fun StageSheetItem(
             horizontalArrangement = Arrangement.spacedBy(14.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val on = if (focused) a.onAccent else null
+            // Custom TV버전02: focused rows show mint text on the quiet rim (Mobile 버전14 look).
+            val on = if (focused) a.accent else null
             // The dot has `margin-right: -4px`: a 3 px slot it overflows, so it sits 10 px from the text.
             if (selected && !focused) {
                 Box(Modifier.width(3.mpx).wrapContentWidth(Alignment.Start, unbounded = true)) { StageSelectedDot() }
@@ -728,6 +752,7 @@ fun StageGroupItem(
     StageSurface(
         onClick = onClick,
         radius = 18.mpx,
+        focusStyle = StageFocus.FX,
         modifier = modifier.fillMaxWidth().height(64.mpx),
         idle = if (selected) Modifier.stageSelectedBar(a.accent, 18.mpx) else Modifier,
     ) { focused ->
@@ -736,7 +761,8 @@ fun StageGroupItem(
             horizontalArrangement = Arrangement.spacedBy(16.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val on = if (focused) a.onAccent else null
+            // Custom TV버전02: focused rows show mint text on the quiet rim (Mobile 버전14 look).
+            val on = if (focused) a.accent else null
             StageIcon(icon, on ?: if (selected) a.accent else StageColors.Muted, 23.mpx)
             Text(text, style = stageText(20, 700), color = on ?: if (selected) a.accent else StageColors.ItemText,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

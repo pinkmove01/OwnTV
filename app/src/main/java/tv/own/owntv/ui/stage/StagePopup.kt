@@ -224,7 +224,8 @@ fun StagePopupOption(
                     title, style = stageText(21, 600),
                     color = when {
                         danger -> StageColors.Danger
-                        chosen && !focused -> a.accent
+                        // Custom TV버전02: the focused row shows mint text on the quiet rim.
+                        focused || chosen -> a.accent
                         else -> StageColors.Text
                     },
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -241,7 +242,7 @@ fun StagePopupOption(
     }
 }
 
-/** `.radio`: 24 px, a 2 px dim ring; chosen = a 7 px accent ring (white on the focused row). */
+/** `.radio`: 24 px, a 2 px dim ring; chosen = a 7 px accent ring. */
 @Composable
 fun StagePopupRadio(on: Boolean, focused: Boolean) {
     val a = stageAccent
@@ -249,17 +250,17 @@ fun StagePopupRadio(on: Boolean, focused: Boolean) {
     Box(
         Modifier.size(24.mpx).drawBehind {
             val r = size.minDimension / 2f
-            if (on) drawInnerRing(if (focused) Color.White else a.accent, 7.mpx.toPx(), r)
+            if (on) drawInnerRing(a.accent, 7.mpx.toPx(), r)
             else drawInnerRing(dim, 2.mpx.toPx(), r)
         },
     )
 }
 
-/** A tick box for multi-select rows: 24 px, a 2 px dim ring; ticked = accent fill with a tick (white fill on the focused row). */
+/** A tick box for multi-select rows: 24 px, a 2 px dim ring; ticked = accent fill with a tick. */
 @Composable
 fun StagePopupCheck(on: Boolean, focused: Boolean) {
     val a = stageAccent
-    val fill = if (focused) Color.White else a.accent
+    val fill = a.accent
     val dim = StageColors.Dim
     Box(
         Modifier.size(24.mpx).drawBehind {
@@ -269,7 +270,7 @@ fun StagePopupCheck(on: Boolean, focused: Boolean) {
         },
         contentAlignment = Alignment.Center,
     ) {
-        if (on) OwnTVIcon(OwnTVIcon.CHECK, if (focused) a.accent else a.onAccent, Modifier.size(17.mpx))
+        if (on) OwnTVIcon(OwnTVIcon.CHECK, a.onAccent, Modifier.size(17.mpx))
     }
 }
 

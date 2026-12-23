@@ -62,20 +62,24 @@ fun timeLeftText(minutes: Long): String = stringResource(R.string.home_time_left
 
 /**
  * `.rowh`: a Home row's title in 26/800 (27 under the full hero), with an optional dim 17/700 word
- * after it — the count ("Keep watching 5") or "On now". Cards start 46 below its top (48 under the hero).
+ * after it ("On now"). Custom TV버전02: the title is the outlined section title (white fill under a
+ * thin purple stroke, [StageOutlinedTitle]) and the trailing item count is gone ("즐겨찾기 시리즈 6" →
+ * "즐겨찾기 시리즈"), matching the owner's Mobile 버전14 look. Cards start 46 below its top
+ * (48 under the hero).
  */
 @Composable
 fun HomeRowHeader(title: String, small: String?, start: Dp, big: Boolean = false) {
     Row(
         Modifier.padding(start = start).height((if (big) 48 else 46).mpx),
         horizontalArrangement = Arrangement.spacedBy(14.mpx),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        Text(
-            title, style = stageText(if (big) 27 else 26, 800), color = StageColors.Text, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline(),
+        tv.own.owntv.ui.stage.StageOutlinedTitle(
+            text = title,
+            style = tv.own.owntv.ui.theme.stageText(if (big) 27 else 26, 800),
         )
         if (small != null) {
-            Text(small, style = stageText(17, 700), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline())
+            Text(small, style = tv.own.owntv.ui.theme.stageText(17, 700), color = tv.own.owntv.ui.theme.StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

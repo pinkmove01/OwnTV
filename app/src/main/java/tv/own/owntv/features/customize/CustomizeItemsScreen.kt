@@ -49,7 +49,7 @@ import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.jumpLazyListTo
 import tv.own.owntv.ui.components.TextInputDialog
-import tv.own.owntv.ui.components.trapVerticalFocusExit
+import tv.own.owntv.ui.components.trapUpFocusExit
 import tv.own.owntv.core.customize.MoveKind
 import tv.own.owntv.core.customize.SpanSelector
 
@@ -226,7 +226,7 @@ fun CustomizeItemsScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 40.mpx),
                     modifier = Modifier
                         .fillMaxSize()
-                        .trapVerticalFocusExit()
+                        .trapUpFocusExit()
                         .onFocusChanged { listPaneFocused = it.hasFocus }
                         .chNavPaging(
                             enabled = chNavEnabled,

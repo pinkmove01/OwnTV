@@ -168,8 +168,13 @@ object StageColors {
     val Danger: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.danger
     val Body: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.body
     val NavText: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.navText
-    val FxText: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.fxText
-    val FxLine: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.fxLine
+    /**
+     * Custom TV버전02: the title and second line of a focused list row are the mint accent (the
+     * owner's Mobile 버전14 look: focused / selected row text in the accent colour) on the quiet
+     * purple → pink rim, instead of white on an accent-filled sweep.
+     */
+    val FxText: Color @Composable @ReadOnlyComposable get() = stageAccent.accent
+    val FxLine: Color @Composable @ReadOnlyComposable get() = stageAccent.accent.copy(alpha = 0.82f)
     /** Flat surfaces: the dark theme's white, at the same alphas. */
     val Ink: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.ink
     val Scrim: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.scrim

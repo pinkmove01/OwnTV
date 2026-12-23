@@ -12,4 +12,7 @@
     <string name="settings_subtitle_external_font_failed" tools:ignore="MissingTranslation">글꼴 파일을 불러오지 못했습니다.</string>
     <string name="settings_subtitle_vertical_position" tools:ignore="MissingTranslation">자막 위아래 위치</string>
     <string name="settings_subtitle_vertical_position_desc" tools:ignore="MissingTranslation">화면 가장자리에서 자막을 띄우는 높이입니다. 0%가 가장 아래입니다.</string>
+    <!-- Custom TV build (TV버전02): the 타이젠튜브 (TizenTube Cobalt) shortcut on the bottom bar. -->
+    <string name="tizen_tube_label" tools:ignore="MissingTranslation">타이젠튜브</string>
+    <string name="tizen_tube_unavailable" tools:ignore="MissingTranslation">설치된 타이젠튜브(TizenTube) 앱을 찾을 수 없어요.</string>
 </resources>

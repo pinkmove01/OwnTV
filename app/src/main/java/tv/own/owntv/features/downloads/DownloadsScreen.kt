@@ -121,7 +121,7 @@ fun DownloadsScreen(
     onRestored: () -> Unit = {},
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
     /** The content's left edge: beside the resting capsule (150), or 64 inside a docked rail's reserve. */
-    contentStart: Dp = 150.mpx,
+    contentStart: Dp = 64.mpx,
 ) {
     val vm: DownloadsViewModel = koinViewModel()
     val recVm: RecordingsViewModel = koinViewModel()

@@ -153,11 +153,9 @@ fun OwnTVShell(
 
     val scope = rememberCoroutineScope()
     val sidebarFocus = remember { FocusRequester() }
-    // When focus was last sent to the rail on purpose: ◀ / ▶ from the content, or the app itself
-    // ([focusRail]). A rail visit that follows neither does not open the floating rail (#7.1).
-    var railKeyAt by remember { mutableLongStateOf(0L) }
+    // Custom TV버전02: the left rail is now a floating bottom bar (StageBottomBar). [focusRail] sends
+    // focus to the bar's selected section — Back out of the content, closing the player, the app itself.
     val focusRail = {
-        railKeyAt = android.os.SystemClock.uptimeMillis()
         runCatching { sidebarFocus.requestFocus() }
         Unit
     }
@@ -216,18 +214,9 @@ fun OwnTVShell(
     // The browse UI is one focus group with a restorer, so handing focus back to it after the mini
     // player returns to the exact control the user left rather than to the top of the screen.
     val shellContentFocus = remember { FocusRequester() }
-    // Stage navigation: where the rail sits, what it shows, its length, the floating hide delay.
-    val navStyle by settingsRepo.navStyle.collectAsStateWithLifecycle(initialValue = tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED)
-    val navSize by settingsRepo.navSize.collectAsStateWithLifecycle(initialValue = tv.own.owntv.core.settings.SettingsRepository.NavSize.COMPACT)
-    val navWiden by settingsRepo.navWiden.collectAsStateWithLifecycle(initialValue = null)
-    val navLength by settingsRepo.navLength.collectAsStateWithLifecycle(initialValue = tv.own.owntv.core.settings.SettingsRepository.NavLength.FIT)
-    val navHideAfterMs by settingsRepo.navHideAfterMs.collectAsStateWithLifecycle(
-        initialValue = tv.own.owntv.core.settings.SettingsRepository.NavHideAfter.DEFAULT_MS,
-    )
-    val railVm = org.koin.androidx.compose.koinViewModel<RailCountsViewModel>()
-    val railCounts by railVm.counts.collectAsStateWithLifecycle()
-    val railDetails by railVm.details.collectAsStateWithLifecycle()
-    // Where ▶ out of the Stage rail returns to: the content, exactly as it was left.
+    // Custom TV버전02: the old left rail's nav style / size / hide settings no longer lay anything out
+    // (the bottom bar is always shown as one pill). Where ▲ out of the bar returns to: the content,
+    // exactly as it was left.
     val contentAreaFocus = remember { FocusRequester() }
     var homeEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     // The guide's entry hook: the TV Guide, or Live TV in Guide view (null while Live TV shows its list).
@@ -769,42 +758,9 @@ fun OwnTVShell(
         )
         else -> null
     }
-    // Auto-hide: once focus has been in the content for the chosen delay, the capsule slides away.
-    var railIdleHidden by remember { mutableStateOf(false) }
-    // Focus on a top-right pill (reached from the rail) is not "in the rail": the rail closes, so its
-    // scrim never covers the pill that holds focus.
+    // Focus on a top-right pill (reached from the bottom bar) is not "in the bar": the bar keeps its
+    // resting look, so it never covers the pill that holds focus.
     var clusterFocused by remember { mutableStateOf(false) }
-    val railHasFocus = focusedLayer == ShellLayer.SIDEBAR && !clusterFocused
-    // Whether the rail *looks* focused. Focus also lands on the rail by itself — for a moment while a
-    // page swaps, or for as long as a series is still loading and has nothing to focus — and showing
-    // those visits opened the floating rail and restarted its hide delay, so it popped up on every
-    // page (#7.1). So a visit opens it only when it was meant: within [RAIL_KEY_WINDOW_MS] of ◀ / ▶ or
-    // of [focusRail], or once a key is pressed while the rail holds focus.
-    var railFocused by remember { mutableStateOf(false) }
-    // Keyed on [railKeyAt] too: at start-up focus already counts as on the rail before [focusRail] runs.
-    LaunchedEffect(railHasFocus, railKeyAt) {
-        railFocused = railHasFocus && android.os.SystemClock.uptimeMillis() - railKeyAt <= RAIL_KEY_WINDOW_MS
-    }
-    LaunchedEffect(railFocused, navStyle, navHideAfterMs) {
-        railIdleHidden = false
-        if (navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.FLOATING && !railFocused) {
-            kotlinx.coroutines.delay(navHideAfterMs.toLong())
-            railIdleHidden = true
-        }
-    }
-    // Docked always shows its Size; Floating rests as the capsule, opens at its Size while it holds
-    // focus and hides once focus has been in the content for the delay. Compact stays the capsule —
-    // except Docked + Compact with Widen on focus, which opens at that size over the content (the content
-    // keeps the compact room, so nothing behind it moves).
-    val widenDocked = navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED && navSize == tv.own.owntv.core.settings.SettingsRepository.NavSize.COMPACT && navWiden != null && railFocused
-    val railSize = if (widenDocked) navWiden ?: navSize else navSize
-    val railState = when {
-        widenDocked -> tv.own.owntv.features.shell.components.RailState.OPEN
-        navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED -> tv.own.owntv.features.shell.components.RailState.PINNED
-        railFocused -> tv.own.owntv.features.shell.components.RailState.OPEN
-        railIdleHidden -> tv.own.owntv.features.shell.components.RailState.HIDDEN
-        else -> tv.own.owntv.features.shell.components.RailState.CAPSULE
-    }
     // The playlist chip reflects the active filter: "All playlists" when none is chosen (id <= 0), the
     // chosen playlist's name otherwise. With a single playlist there's nothing to switch, so just its name.
     val playlistLabel = when {
@@ -1102,11 +1058,6 @@ fun OwnTVShell(
     Box(
         modifier = modifier.fillMaxSize().background(shellBase)
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown) {
-                    if (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) railKeyAt = android.os.SystemClock.uptimeMillis()
-                    // A key pressed on the rail is the user using it, however focus got there.
-                    if (railHasFocus) railFocused = true
-                }
                 if (e.key != Key.Back) return@onPreviewKeyEvent false
                 when (e.type) {
                     KeyEventType.KeyDown -> {
@@ -1219,6 +1170,30 @@ fun OwnTVShell(
               if (section == MainSection.SEARCH) searchTakesFocus = false
               onSelectSection(section)
           }
+          // Custom TV버전02: choosing a destination on the bottom bar selects it and, once the new
+          // screen has composed, hands D-pad focus into its content through the screen's own entry
+          // hook (the same hook ▲ out of the bar uses). A screen without one falls back to the
+          // content area's focus restorer; if nothing is focusable yet, focus stays on the bar item.
+          val selectFromBar: (MainSection) -> Unit = { section ->
+              selectFromNav(section)
+              scope.launch {
+                  withFrameNanos { }
+                  kotlinx.coroutines.delay(60)
+                  val entry = when (section) {
+                      MainSection.HOME -> homeEntry
+                      MainSection.EPG, MainSection.LIVE_TV -> guideEntry
+                      MainSection.MOVIES, MainSection.SERIES -> vodEntry
+                      MainSection.DOWNLOADS -> downloadsEntry
+                      MainSection.FILES -> filesEntry
+                      MainSection.SEARCH -> searchEntry
+                      MainSection.MORE -> moreEntry
+                      MainSection.SPORTS -> sportsEntry
+                      else -> null
+                  }
+                  if (entry?.invoke() != true) runCatching { contentAreaFocus.requestFocus() }
+                  Unit
+              }
+          }
           // Audio Mode: the now-playing bar — in the top bar left of the weather chip, or in the Stage
           // cluster in the Continue pill's place. Present only while PlayerMode.AUDIO.
           val audioBarContent: (@Composable () -> Unit)? = if (playerMode == PlayerMode.AUDIO) {
@@ -1287,24 +1262,27 @@ fun OwnTVShell(
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                         .then(
-                            // The floating rail sits over the content, so the content starts at the screen
-                            // edge (or beside a docked rail).
+                            // Custom TV버전02: the left rail is gone — the content starts at the screen
+                            // edge and ends above the floating bottom bar, which keeps its own room clear.
                             Modifier
-                                .padding(
-                                    start = if (navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED) {
-                                        tv.own.owntv.features.shell.components.railDockedReserve(navSize)
-                                    } else 0.dp,
-                                )
-                                // ◀ with nothing further left in the content goes back to the rail, however the
-                                // content was entered. The D-pad search alone missed it whenever the open rail
-                                // overlapped the content's left edge, which left Back as the only way out.
+                                .padding(bottom = tv.own.owntv.features.shell.components.BottomBarReserve)
+                                // ◀ with nothing further left in the content goes back to the bottom bar.
+                                // ▼ moves down inside the content when something is below; otherwise (or
+                                // when the D-pad search finds nothing) it lands on the bar's selected section.
                                 .onKeyEvent { e ->
+                                    if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                                     val back = if (contentLtr) Key.DirectionLeft else Key.DirectionRight
-                                    if (e.key != back || e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                    if (!contentFocusManager.moveFocus(if (contentLtr) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right)) {
-                                        focusRail()
+                                    if (e.key == back) {
+                                        if (!contentFocusManager.moveFocus(if (contentLtr) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right)) {
+                                            focusRail()
+                                        }
+                                        return@onKeyEvent true
                                     }
-                                    true
+                                    if (e.key == Key.DirectionDown) {
+                                        if (!contentFocusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)) focusRail()
+                                        return@onKeyEvent true
+                                    }
+                                    false
                                 }
                                 .focusRequester(contentAreaFocus)
                                 .focusRestorer()
@@ -1422,7 +1400,7 @@ fun OwnTVShell(
                                 sportsMatchRequests.pendingMatch.value = m to null
                                 onSelectSection(MainSection.SPORTS)
                             },
-                            contentStart = if (navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED) 64.mpx else 150.mpx,
+                            contentStart = 64.mpx,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -1517,12 +1495,12 @@ fun OwnTVShell(
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
                             onEntryHook = { downloadsEntry = it },
-                            contentStart = if (navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED) 64.mpx else 150.mpx,
+                            contentStart = 64.mpx,
                             modifier = Modifier.fillMaxSize(),
                         )
 
                         selectedSection == MainSection.FILES -> tv.own.owntv.features.files.FilesScreen(
-                            contentStart = if (navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED) 64.mpx else 150.mpx,
+                            contentStart = 64.mpx,
                             active = playerMode != PlayerMode.FULLSCREEN,
                             restoreFocus = restoreFocus,
                             lastPlayedPath = filesLastPlayed,
@@ -1575,7 +1553,7 @@ fun OwnTVShell(
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             onEntryHook = { sportsEntry = it },
                             active = playerMode == PlayerMode.NONE,
-                            contentStart = if (navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED) 64.mpx else 150.mpx,
+                            contentStart = 64.mpx,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -1631,17 +1609,12 @@ fun OwnTVShell(
                 onPlaylistPillBounds = { playlistPillBounds = it },
                 modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { clusterFocused = it.hasFocus }.focusGroup(),
             )
-            tv.own.owntv.features.shell.components.StageRail(
-                state = railState,
-                size = railSize,
-                length = navLength,
+            // Custom TV버전02: the bottom navigation pill bar (replaces the left rail).
+            tv.own.owntv.features.shell.components.StageBottomBar(
                 selected = selectedSection,
                 visibleSections = visibleSections,
-                onSelect = selectFromNav,
-                count = { section -> railCounts[section]?.takeIf { it > 0 } },
-                detail = { section -> railDetail(section, railDetails) },
+                onSelect = selectFromBar,
                 profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
-                profileLine = stringResource(R.string.shell_rail_profile_line, playlistLabel),
                 onSwitchProfile = onSwitchProfile,
                 onPickAvatar = { showAvatarPicker = true },
                 avatarId = avatarId,
@@ -1662,6 +1635,7 @@ fun OwnTVShell(
                 onFocused = { focusedLayer = ShellLayer.SIDEBAR },
                 nowPlaying = nowPlayingRail,
                 onNowPlaying = enterNowPlaying,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
           }
         }
@@ -1678,7 +1652,9 @@ fun OwnTVShell(
       // Unobtrusive background-sync pill (bottom middle): visible while any catalog sync runs —
       // backgrounded first import, remainder worker, auto refresh — but never over fullscreen video.
       if (playerMode != PlayerMode.FULLSCREEN) {
-          tv.own.owntv.features.shell.components.SyncStatusPill(modifier = Modifier.align(Alignment.BottomCenter))
+          tv.own.owntv.features.shell.components.SyncStatusPill(
+              modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = tv.own.owntv.features.shell.components.BottomBarReserve),
+          )
       }
 
       // Player surface — hoisted so it persists across fullscreen <-> mini (same call site = the
@@ -2391,25 +2367,3 @@ private const val GOAL_TOAST_MS = 8_000L
 /** Long enough to read "Auto-matched 12 channels. 40 channels need review." from the sofa. */
 private const val EPG_MATCH_TOAST_MS = 6_000L
 
-/** The line under a rail item at Size = Extra wide; real data only, so most items can have none. */
-@Composable
-private fun railDetail(section: MainSection, d: RailDetails): String? = when (section) {
-    MainSection.LIVE_TV -> d.lastChannel?.let { stringResource(R.string.shell_rail_detail_last, it) }
-    MainSection.MOVIES -> d.resumeMovie?.let { stringResource(R.string.shell_rail_detail_resume, it) }
-    MainSection.SERIES -> d.episode?.let { e ->
-        val title = stringResource(R.string.shell_rail_detail_episode, e.series, stringResource(R.string.content_season_episode, e.season, e.episode))
-        stringResource(if (e.resume) R.string.shell_rail_detail_resume else R.string.shell_rail_detail_next, title)
-    }
-    MainSection.DOWNLOADS -> if (d.downloading == 0) null else {
-        val progress = d.downloadProgress?.let {
-            java.text.NumberFormat.getPercentInstance(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).format(it)
-        }
-        if (progress == null) null
-        else androidx.compose.ui.res.pluralStringResource(R.plurals.shell_rail_detail_downloads, d.downloading, d.downloading, progress)
-    }
-    MainSection.MORE -> stringResource(R.string.shell_rail_detail_more)
-    else -> null
-}
-
-/** How recently ◀ / ▶ or [focusRail] must have happened for a rail visit to open the rail. */
-private const val RAIL_KEY_WINDOW_MS = 400L

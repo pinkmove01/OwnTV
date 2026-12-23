@@ -30,6 +30,21 @@ fun Modifier.trapVerticalFocusExit(): Modifier = focusProperties {
 }
 
 /**
+ * Custom TV버전02: like [trapVerticalFocusExit] but only ▲ is held inside the pane. ▼ is left to leave
+ * the pane when it has nothing below, so from the bottom of a column the shell's content handler can
+ * drop focus onto the new floating bottom bar (the left rail is gone). Used on the browse screens'
+ * own columns (Live/Movies/Series category column, Sports match page, Customize, Local sync); the
+ * player's overlay sheets keep [trapVerticalFocusExit] so ▼ can never escape them.
+ */
+fun Modifier.trapUpFocusExit(): Modifier = focusProperties {
+    onExit = {
+        if (requestedFocusDirection == FocusDirection.Up) {
+            cancelFocusChange()
+        }
+    }
+}
+
+/**
  * Traps D-pad focus inside this group for ALL directions (Up/Down/Left/Right). Apply to a full-screen
  * modal scrim so a directional press can never escape into the UI behind it. Back is NOT affected — it
  * must still be handled by a BackHandler above (onExit only blocks directional exits).

@@ -56,7 +56,7 @@ import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.jumpLazyListTo
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.TextInputDialog
-import tv.own.owntv.ui.components.trapVerticalFocusExit
+import tv.own.owntv.ui.components.trapUpFocusExit
 import tv.own.owntv.core.customize.MoveKind
 import tv.own.owntv.core.customize.SpanSelector
 
@@ -243,7 +243,7 @@ fun CustomizeScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         .fillMaxSize()
                         // Pin vertical focus inside the category list: a held Up/Down that outruns the lazy
                         // composition would otherwise escape to the tool row / rail. Every browse list uses this trap.
-                        .trapVerticalFocusExit()
+                        .trapUpFocusExit()
                         .onFocusChanged { listPaneFocused = it.hasFocus }
                         .chNavPaging(
                             enabled = chNavEnabled,
