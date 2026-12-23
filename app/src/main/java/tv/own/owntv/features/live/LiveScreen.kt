@@ -113,6 +113,14 @@ fun LiveScreen(
     lockedKey: LiveKey? = null,
     /** Guide view (Live TV tool row): opens the TV Guide until an in-place guide exists. */
     onOpenGuide: () -> Unit = {},
+    /**
+     * Custom TV버전04: the bottom bar's 실시간 TV tab asks for the category picker once — both when
+     * arriving from another tab and when tapping it again while already on Live TV. The screen
+     * consumes it and opens the sheet (Stage) or focuses the category column (Separate), so
+     * dismissing the sheet or a recomposition never reopens it.
+     */
+    openCategoriesRequest: Boolean = false,
+    onOpenCategoriesRequestConsumed: () -> Unit = {},
 ) {
     val vm: LiveViewModel = koinViewModel()
     val lockVm: tv.own.owntv.features.categorylock.CategoryLockViewModel = koinViewModel()
@@ -541,6 +549,18 @@ fun LiveScreen(
     BackHandler(enabled = categoriesOpen) { categoriesOpen = false; focusListAfterSheet(scope, ::focusCurrentRow, { channelPaneFocused }, ::focusChannelList) }
     // ◀ Categories, from a row, the search field or a locked category's Enter PIN: the sheet (Stage) or the column (Separate).
     fun openCategories() { if (separate) runCatching { railFocus.requestFocus() } else categoriesOpen = true }
+    // Custom TV버전04: a bottom-bar tap on 실시간 TV opens the categories once. The request is
+    // consumed first, so closing the sheet, recomposing or rotating never reopens it.
+    LaunchedEffect(openCategoriesRequest) {
+        if (!openCategoriesRequest) return@LaunchedEffect
+        onOpenCategoriesRequestConsumed()
+        if (separate) {
+            withFrameNanos { }
+            runCatching { railFocus.requestFocus() }
+        } else {
+            categoriesOpen = true
+        }
+    }
 
     val (categoryEntries, groupsHeading) = liveCategoryEntries(railItems, railCounts)
     val headerLabel = if (selectedItem?.key is LiveKey.Folder || selectedItem?.key is LiveKey.Custom) ProviderTags.parse(selectedLabel).name else selectedLabel

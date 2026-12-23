@@ -204,6 +204,12 @@ fun EpgScreen(
     onListView: () -> Unit = {},
     /** How ▶ from the rail enters the guide: at the grid row focus was on (the rail's entry hook, as Home's). */
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
+    /**
+     * Custom TV버전04: the bottom bar's 실시간 TV tab asks for the guide's category sheet once (only
+     * passed by Live TV's Guide view). Consumed here so dismissing the sheet never reopens it.
+     */
+    openCategoriesRequest: Boolean = false,
+    onOpenCategoriesRequestConsumed: () -> Unit = {},
 ) {
     val vm: EpgViewModel = koinViewModel()
     // Live TV's view model: its preview player (no second decoder), its category list and playlist marks.
@@ -501,6 +507,13 @@ fun EpgScreen(
     BackHandler(enabled = sheetOpen) { sheetOpen = false; runCatching { categoryTool.requestFocus() } }
     LaunchedEffect(sheetOpen) {
         if (sheetOpen) { withFrameNanos { }; runCatching { sheetFocus.requestFocus() } } else sheetHadFocus = false
+    }
+    // Custom TV버전04: a bottom-bar tap on 실시간 TV (Guide view) opens the category sheet once. The
+    // request is consumed first, so closing the sheet or recomposing never reopens it.
+    LaunchedEffect(openCategoriesRequest) {
+        if (!openCategoriesRequest) return@LaunchedEffect
+        onOpenCategoriesRequestConsumed()
+        sheetOpen = true
     }
     LaunchedEffect(searchOpen) { if (searchOpen) { withFrameNanos { }; runCatching { searchFocus.requestFocus() } } }
 

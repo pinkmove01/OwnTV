@@ -171,6 +171,10 @@ fun OwnTVShell(
     // a slot index = the installed-app picker for that slot.
     var quickLaunchOpen by remember { mutableStateOf(false) }
     var quickLaunchPickSlot by remember { mutableStateOf<Int?>(null) }
+    // Custom TV버전04: a bottom-bar tap on 실시간 TV asks the live screen to open its category
+    // picker once (the Stage sheet, or the guide's category sheet in Guide view). The screen
+    // consumes it, so dismissing the sheet or a recomposition never reopens it.
+    var liveCategoriesPending by remember { mutableStateOf(false) }
     // Held by the Activity-scoped ShellViewModel, so a recreation (a script-family language switch)
     // does not close a film that is playing.
     val shellVm = org.koin.androidx.compose.koinViewModel<ShellViewModel>()
@@ -1180,22 +1184,31 @@ fun OwnTVShell(
           // content area's focus restorer; if nothing is focusable yet, focus stays on the bar item.
           val selectFromBar: (MainSection) -> Unit = { section ->
               selectFromNav(section)
-              scope.launch {
-                  withFrameNanos { }
-                  kotlinx.coroutines.delay(60)
-                  val entry = when (section) {
-                      MainSection.HOME -> homeEntry
-                      MainSection.EPG, MainSection.LIVE_TV -> guideEntry
-                      MainSection.MOVIES, MainSection.SERIES -> vodEntry
-                      MainSection.DOWNLOADS -> downloadsEntry
-                      MainSection.FILES -> filesEntry
-                      MainSection.SEARCH -> searchEntry
-                      MainSection.MORE -> moreEntry
-                      MainSection.SPORTS -> sportsEntry
-                      else -> null
+              // Custom TV버전04: OK on the bar's 실시간 TV tab opens the live category sheet (the
+              // Live TV screen's Stage sheet, or the guide's category sheet when Live TV is set to
+              // Guide view) — both when arriving from another tab and when already on Live TV.
+              // The sheet lands focus inside itself, so the usual content-entry focus must not
+              // pull it back out (the screen consumes the request and opens the sheet).
+              if (section == MainSection.LIVE_TV) {
+                  liveCategoriesPending = true
+              } else {
+                  scope.launch {
+                      withFrameNanos { }
+                      kotlinx.coroutines.delay(60)
+                      val entry = when (section) {
+                          MainSection.HOME -> homeEntry
+                          MainSection.EPG -> guideEntry
+                          MainSection.MOVIES, MainSection.SERIES -> vodEntry
+                          MainSection.DOWNLOADS -> downloadsEntry
+                          MainSection.FILES -> filesEntry
+                          MainSection.SEARCH -> searchEntry
+                          MainSection.MORE -> moreEntry
+                          MainSection.SPORTS -> sportsEntry
+                          else -> null
+                      }
+                      if (entry?.invoke() != true) runCatching { contentAreaFocus.requestFocus() }
+                      Unit
                   }
-                  if (entry?.invoke() != true) runCatching { contentAreaFocus.requestFocus() }
-                  Unit
               }
           }
           // Audio Mode: the now-playing bar — in the top bar left of the weather chip, or in the Stage
@@ -1455,6 +1468,8 @@ fun OwnTVShell(
                             previewEnabled = playerMode == PlayerMode.NONE,
                             liveMode = true,
                             onEntryHook = { guideEntry = it },
+                            openCategoriesRequest = liveCategoriesPending,
+                            onOpenCategoriesRequestConsumed = { liveCategoriesPending = false },
                             onListView = { liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST) },
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
@@ -1471,6 +1486,8 @@ fun OwnTVShell(
                             previewEnabled = playerMode == PlayerMode.NONE,
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
+                            openCategoriesRequest = liveCategoriesPending,
+                            onOpenCategoriesRequestConsumed = { liveCategoriesPending = false },
                             modifier = Modifier.fillMaxSize(),
                         )
 

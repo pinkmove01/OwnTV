@@ -67,7 +67,10 @@ import androidx.activity.compose.BackHandler
  *
  * Up to [MaxQuickSlots] chosen apps sit at the right end of the bottom pill where TV버전02 had the
  * single 타이젠튜브 button, each drawn as ONLY its real launcher/leanback icon inside a small glass
- * chip. OK launches the app straight away (Korean toast when it was uninstalled); a long press opens
+ * chip (Custom TV버전04: the launcher icon is drawn at 42 mpx — the same diameter as the 42 mpx
+ * lightning (⚡) profile avatar beside the cluster — so YouTube, TizenTube etc. match it in size;
+ * the `+` and placeholder glyphs are scaled up with it). OK launches the app straight away
+ * (Korean toast when it was uninstalled); a long press opens
  * the 1~5 slot manager ([QuickLaunchSheet], 변경 / 삭제 / 추가). While fewer than five are chosen a
  * `+` chip sits right beside them and opens the app picker for the next slot. The ordered package
  * list lives in SharedPreferences and is shared by the bar, the sheet and the Settings row through
@@ -220,10 +223,13 @@ internal fun QuickLaunchSlotChip(
                 bitmap = icon,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(38.mpx).clip(RoundedCornerShape(10.mpx)),
+                // Custom TV버전04: 42 mpx — the same diameter as the 42 mpx ⚡ profile avatar beside
+                // the quick-launch cluster (was 38 mpx).
+                modifier = Modifier.size(42.mpx).clip(RoundedCornerShape(11.mpx)),
             )
         } else {
-            OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(24.mpx))
+            // Placeholder / still-loading glyph, scaled up with the 42 mpx icon.
+            OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(30.mpx))
         }
     }
 }
@@ -258,7 +264,8 @@ internal fun QuickLaunchAddChip(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(26.mpx))
+        // Custom TV버전04: the `+` glyph scaled up with the 42 mpx app icons (was 26 mpx).
+        OwnTVIcon(OwnTVIcon.ADD, if (focused) StageColors.Text else StageColors.NavText, Modifier.size(30.mpx))
     }
 }
 
