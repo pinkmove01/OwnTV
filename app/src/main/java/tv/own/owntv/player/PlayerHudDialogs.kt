@@ -340,6 +340,8 @@ private fun SubtitlePositionRow(
     val step = SubtitleTuningStore.BOTTOM_STEP_PERCENT
     val value = percent.coerceIn(SubtitleTuningStore.MIN_BOTTOM_PERCENT, max)
     val fraction = value / max.toFloat()
+    // The palette's ink is a @Composable getter: read it here, before the draw lambda.
+    val ink = StageColors.Ink
     StageSurface(
         onClick = { onReset?.invoke() },
         radius = 16.mpx,
@@ -394,7 +396,7 @@ private fun SubtitlePositionRow(
                         val cy = size.height / 2f
                         val track = 5.mpx.toPx()
                         val r = CornerRadius(track / 2f)
-                        drawRoundRect(StageColors.Ink.copy(alpha = 0.18f), topLeft = Offset(0f, cy - track / 2f), size = Size(size.width, track), cornerRadius = r)
+                        drawRoundRect(ink.copy(alpha = 0.18f), topLeft = Offset(0f, cy - track / 2f), size = Size(size.width, track), cornerRadius = r)
                         drawRoundRect(a.accent.copy(alpha = if (focused) 1f else 0.85f), topLeft = Offset(0f, cy - track / 2f), size = Size(size.width * fraction, track), cornerRadius = r)
                         val cx = (size.width - 18.mpx.toPx()).coerceAtLeast(0f) * fraction + 9.mpx.toPx()
                         drawCircle(a.accent, radius = 9.mpx.toPx(), center = Offset(cx.coerceIn(9.mpx.toPx(), size.width - 9.mpx.toPx()), cy))

@@ -36,7 +36,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -62,8 +67,6 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageSurface
-import tv.own.owntv.ui.stage.drawInnerRing
-import tv.own.owntv.ui.stage.stageRimBrush
 import tv.own.owntv.ui.theme.hudAccent
 import tv.own.owntv.ui.theme.hudGlassRim
 import tv.own.owntv.ui.theme.hudInk
@@ -202,7 +205,7 @@ internal fun PlayerSideListOverlay(
         repeat(12) {
             runCatching { listState.scrollToItem(highlightIndex) }
             withFrameNanos { }
-            if (runCatching { rowFocusers.getOrNull(highlightIndex)?.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            if (runCatching { rowFocusers.getOrNull(highlightIndex)?.requestFocus() }.getOrNull() == true) return@LaunchedEffect
             delay(40)
         }
         runCatching { listFocus.requestFocus() }
@@ -405,9 +408,24 @@ private fun SideListRow(
     }
 }
 
-/** The purple → pink rim of the highlighted row (the same quiet rim the phone's side list draws). */
+private val SideRimStart = Color(0xFFA46BFF)
+private val SideRimEnd = Color(0xFFFF5FA8)
+
+/** The purple → pink rim of the highlighted row (the phone's quiet rim, drawn locally). */
 private fun Modifier.sideRowRim(radius: Dp): Modifier = drawBehind {
-    drawInnerRing(stageRimBrush(0.9f), 2.5f.dp.toPx(), radius.toPx())
+    val stroke = 2.5f.dp.toPx()
+    val half = stroke / 2f
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(SideRimStart, SideRimEnd),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        ),
+        topLeft = Offset(half, half),
+        size = Size((size.width - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)),
+        cornerRadius = CornerRadius((radius.toPx() - half).coerceAtLeast(0f)),
+        style = Stroke(stroke),
+    )
 }
 
 /** The floating 2:3 poster card beside the list; OK / click starts that item. */

@@ -1068,6 +1068,12 @@ fun OwnTVShell(
         }
     }
 
+    // Custom TV버전06: the 드라마 / 예능 lens belongs to the rail — leaving the series screen any
+    // other way (Search, Home, More) returns to ordinary series browsing.
+    LaunchedEffect(selectedSection) {
+        if (selectedSection != MainSection.SERIES) seriesVm.clearLens()
+    }
+
     // The section a Search result opened ("Go to"), so the first Back there returns to Search. Leaving
     // that section any other way forgets it. The series page closes itself on Back (its own handler),
     // so for a series the return follows the show closing.
