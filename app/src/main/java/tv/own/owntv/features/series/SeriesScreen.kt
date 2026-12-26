@@ -1791,8 +1791,9 @@ private fun EpisodeView(
         )
     }
 
-    // Episode order: seasons and episodes each oldest or newest first, remembered for this
-    // series, and Hide watched episodes. Applies at once; stays open so all three can be set in one visit.
+    // Episode order: seasons and episodes each oldest or newest first, and Hide watched episodes.
+    // Custom TV버전06: one global choice for every series (EpisodeOrderStore), oldest first by
+    // default. Applies at once; stays open so all three can be set in one visit.
     if (showSorting) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }

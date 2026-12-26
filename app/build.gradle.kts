@@ -444,3 +444,13 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
+// Custom TV버전06: the CB workflow only runs `assembleStandardDebug`. On CI, run the JVM unit
+// tests with that same build so the verdict (and the test report artifact) comes from the build
+// that produced the APK. Local machines are untouched.
+if (System.getenv("GITHUB_ACTIONS") == "true" &&
+    gradle.startParameter.taskNames.any { it.contains("assembleStandardDebug") }) {
+    tasks.matching { it.name == "assembleStandardDebug" }.configureEach {
+        dependsOn("testStandardDebugUnitTest")
+    }
+}

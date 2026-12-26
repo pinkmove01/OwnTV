@@ -3,4 +3,6 @@
     <!-- Custom TV버전06: the player bottom bar's tool names match the owner's photo: 음량 · 화면비율. -->
     <string name="player_tool_volume">음량</string>
     <string name="player_tool_aspect">화면비율</string>
+    <!-- Custom TV버전06: the episode-order sheet now applies to every series (global store). -->
+    <string name="content_episode_order_hint">모든 시리즈에 공통 적용됩니다</string>
 </resources>
