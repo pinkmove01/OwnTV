@@ -553,6 +553,12 @@ private fun SeriesGrid(
             }
         }
     }
+    // Custom TV버전06: focus-to-preview — moving D-pad focus onto a category updates the poster
+    // grid right away (debounced inside LiveCategories); a sealed/locked category still waits for OK.
+    val onCategoryFocusPreview: (Int) -> Unit = { idx ->
+        val item = railItems.getOrNull(idx)
+        if (item != null && !item.sealed && !item.locked) vm.select(item.key)
+    }
     val targetSeriesId = if (rememberSeries) perCategorySeriesIds[selectedKey] ?: selectedSeries?.id else selectedSeries?.id
     val openMenu: (tv.own.owntv.core.database.entity.SeriesEntity, Int) -> Unit = { show, index -> contextSeries = show; contextSeriesId = show.id; contextSeriesIndex = index }
     val onShowFocus: (tv.own.owntv.core.database.entity.SeriesEntity) -> Unit = { show ->
@@ -758,6 +764,7 @@ private fun SeriesGrid(
                     focusRowIndex = railFocusRow,
                     onRowFocused = { railFocusRow = null },
                     onRowFocus = { catFocusIndex = it },
+                    onRowFocusPreview = onCategoryFocusPreview,
                     modifier = categoriesModifier
                         .padding(start = margin, top = top, bottom = 24.mpx)
                         .width(colW)
@@ -915,6 +922,7 @@ private fun SeriesGrid(
                 focusRowIndex = railFocusRow,
                 onRowFocused = { railFocusRow = null },
                 onRowFocus = { catFocusIndex = it },
+                onRowFocusPreview = onCategoryFocusPreview,
                 sheetHint = stringResource(R.string.common_nav_series),
                 modifier = categoriesModifier
                     .padding(start = fx(24), top = 24.mpx, bottom = 24.mpx)

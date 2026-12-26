@@ -961,6 +961,33 @@ class MovieViewModel(
         }
     }
 
+    /**
+     * Custom TV버전06: a film's category name and the films in it (the category's own order), with
+     * hidden and locked-out titles dropped — what the player's left side list shows while a film
+     * plays. No category (or one that is gone) is an empty list, so the panel shows its note.
+     */
+    suspend fun sideMovies(categoryId: Long?): Pair<String?, List<MovieEntity>> {
+        if (categoryId == null) return null to emptyList()
+        val pid = currentProfileId() ?: return null to emptyList()
+        val category = categoryDao.getById(categoryId) ?: return null to emptyList()
+        val alpha = settings.sortMovies.first() == SettingsRepository.SortMode.ALPHA
+        val raw = movieDao.snapshotByCategoryManual(category.id, pid, CustomizeKeys.category(category), alpha, SIDE_LIST_LIMIT)
+        val cust = runCatching { customize.observeVisible(pid, MediaType.MOVIE).first() }.getOrNull()
+        val visible = if (cust == null) raw else raw.filter {
+            CustomizeKeys.movie(it) !in cust.hiddenItems && !cust.sealsItemIn(it.categoryId)
+        }
+        val name = tv.own.owntv.core.live.ProviderTags.parse(category.name).name
+        return name to visible
+    }
+
+    /** Custom TV버전06: plays a film picked in the player's left side list, resuming from its saved position. */
+    fun playSideMovie(movieId: Long) {
+        viewModelScope.launch {
+            val movie = movieDao.getById(movieId) ?: return@launch
+            play(movie, savedPositionMs(movie))
+        }
+    }
+
     private suspend fun currentProfileId(): Long? {
         val preferred = settings.activeProfileId.first()
         return if (preferred >= 0) profileDao.resolveExistingProfileId(preferred) else null
@@ -1102,6 +1129,8 @@ class MovieViewModel(
     private companion object {
         /** How long the restore waits for the remembered folder to reach a new rail. */
         const val RESTORE_WAIT_MS = 5_000L
+        /** Custom TV버전06: the player side list's ceiling — the category list it mirrors. */
+        const val SIDE_LIST_LIMIT = 2_000
         const val TAG = "OwnTVHome"
         val defaultRail = listOf(
             LiveRailItem(LiveKey.Favorites, icon = OwnTVIcon.FAVORITE),

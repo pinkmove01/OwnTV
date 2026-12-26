@@ -7,6 +7,8 @@ import tv.own.owntv.player.playJellyfinFiles
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +78,9 @@ import tv.own.owntv.features.search.SearchViewModel
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.features.series.SeriesScreen
 import tv.own.owntv.features.series.SeriesViewModel
+import tv.own.owntv.features.series.SeriesLens
+import tv.own.owntv.features.series.seriesLensCategoryIds
+import tv.own.owntv.features.shell.components.RailTab
 import tv.own.owntv.core.settings.RemoteShortcutAction
 import tv.own.owntv.core.settings.RemoteShortcutBindings
 import tv.own.owntv.player.MiniPlayer
@@ -345,6 +350,14 @@ fun OwnTVShell(
     var showChannelList by remember { mutableStateOf(false) }
     // In-player watch-history list (Right while controls hidden, live only).
     var showHistoryList by remember { mutableStateOf(false) }
+    // Custom TV버전06: the player's left list (a film's category / a show's episodes) over the
+    // picture — single OK with the controls hidden (or a click on the picture) opens it; D-pad
+    // focus lands on the playing row. Single-flight guard + deferred engine stop for Back (req 2).
+    var vodSideListOpen by remember { mutableStateOf(false) }
+    var vodSideHighlightId by remember { mutableStateOf(-1L) }
+    var vodSidePreview by remember { mutableStateOf<tv.own.owntv.player.PlayerSidePreview?>(null) }
+    val playerExitGuard = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var pendingEngineStop by remember { mutableStateOf(false) }
     // Multiview: the grid, while it is up, and which tile is waiting for a channel to be picked.
     val multiviewEnabled by settingsRepo.multiviewEnabled.collectAsStateWithLifecycle(false)
     val recordWatchingEnabled by settingsRepo.recordWhatImWatching.collectAsStateWithLifecycle(false)
@@ -417,6 +430,8 @@ fun OwnTVShell(
     val playingMovie by movieVm.playingMovie.collectAsStateWithLifecycle()
     val movieFavoriteIds by movieVm.favoriteIds.collectAsStateWithLifecycle()
     val playingSeries by seriesVm.playingSeries.collectAsStateWithLifecycle()
+    // Custom TV버전06: the episode on screen now (advances with the queue) — the side list's playing row.
+    val playingEpisodeId by seriesVm.lastPlayedEpisodeId.collectAsStateWithLifecycle()
     val seriesFavoriteIds by seriesVm.favoriteIds.collectAsStateWithLifecycle()
     // Favorite toggle for whatever is playing: the live channel, the movie, or the series (episodes
     // favorite their parent series). Picked by the section that armed the stream. Hoisted here because
@@ -630,25 +645,46 @@ fun OwnTVShell(
     // Every other mode change (the mini player opening, the player closing) reaches Live TV here.
     LaunchedEffect(playerMode) { liveVm.onPlayerMode(mini = playerMode == PlayerMode.MINI, open = playerMode != PlayerMode.NONE) }
     val exitPlayer = {
-        // Flush the resume position BEFORE the stream is torn down — stop() drops the loaded item's
-        // identity, after which neither view model can tell the position was theirs. Both calls are
-        // no-ops unless the player is on that section's item.
-        movieVm.saveProgressNow()
-        seriesVm.saveEpisodeProgressNow()
-        resumeVideo() // restore mpv `vid=auto` before stop so the next played item isn't left video-less
-        playerMode = PlayerMode.NONE
-        showChannelList = false
-        showHistoryList = false
-        liveVm.hideCategoryBrowser()
-        liveVm.onFullscreenExited() // no longer full-screen on ExoPlayer → let the preview re-take the engine
-        player.stop()
-        subtitleController.clear() // leaving the player drops the OpenSubtitles item context
-        if (selectedSection != MainSection.LIVE_TV) liveVm.clearLiveOnExo()
-        // Closing back into a guide: it focuses the channel that was playing (zapped-to included).
-        epgVm.focusPlayingOnLoad = selectedSection == MainSection.EPG ||
-            (selectedSection == MainSection.LIVE_TV && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE)
-        restoreFocus = true
-        if (selectedSection != MainSection.FILES) focusRail()
+        // Custom TV버전06 (the Mobile 716ab3b Back fix, brought to the TV): leave the player
+        // composition FIRST and stop the engine only after its SurfaceView has detached (the player
+        // block's DisposableEffect below). Stopping mpv/Exo while the surface is still attached and
+        // popping the screen mid-teardown was what crashed Back during playback.
+        if (playerExitGuard.compareAndSet(false, true)) {
+            // Flush the resume position BEFORE the stream is torn down — the snapshot is synchronous
+            // and only the database write is asynchronous. Both calls are no-ops unless the player
+            // is on that section's item.
+            movieVm.saveProgressNow()
+            seriesVm.saveEpisodeProgressNow()
+            resumeVideo() // restore mpv `vid=auto` before stop so the next played item isn't left video-less
+            pendingEngineStop = true
+            playerMode = PlayerMode.NONE
+            vodSideListOpen = false
+            vodSidePreview = null
+            showChannelList = false
+            showHistoryList = false
+            liveVm.hideCategoryBrowser()
+            subtitleController.clear() // leaving the player drops the OpenSubtitles item context
+            if (selectedSection != MainSection.LIVE_TV) liveVm.clearLiveOnExo()
+            // Closing back into a guide: it focuses the channel that was playing (zapped-to included).
+            epgVm.focusPlayingOnLoad = selectedSection == MainSection.EPG ||
+                (selectedSection == MainSection.LIVE_TV && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE)
+            restoreFocus = true
+            if (selectedSection != MainSection.FILES) focusRail()
+            // Safety net: if the player block is not composed in this mode (AUDIO_HUD), stop anyway.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (pendingEngineStop) {
+                    pendingEngineStop = false
+                    stopEngineAfterPlayerExit(liveVm, player)
+                    playerExitGuard.set(false)
+                }
+            }, 600)
+        }
+        Unit
+    }
+    // Custom TV버전06: the player bottom bar's `홈` — leave playback cleanly and land on Home.
+    val exitPlayerToHome = {
+        exitPlayer()
+        if (selectedSection != MainSection.HOME) onSelectSection(MainSection.HOME)
         Unit
     }
     SealedPlaybackEffect(shellVm, liveVm, movieVm, seriesVm, player, { currentMultiview }, exitPlayer)
@@ -1631,35 +1667,115 @@ fun OwnTVShell(
                 onPlaylistPillBounds = { playlistPillBounds = it },
                 modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { clusterFocused = it.hasFocus }.focusGroup(),
             )
+            // Custom TV버전06: the rail's nine entries (검색·홈·실시간 TV·영화·드라마·예능·다운로드·파일·더보기).
+            val seriesLens by seriesVm.lens.collectAsStateWithLifecycle()
+            val seriesAllRailItems by seriesVm.allRailItems.collectAsStateWithLifecycle()
+            val seriesRailCounts by seriesVm.railCounts.collectAsStateWithLifecycle()
+            // 드라마/예능 open the series screen through its lens; 실시간 TV always lands on the
+            // whole live list (모든 채널) rather than the last remembered category.
+            val selectedRailTab: RailTab = when (selectedSection) {
+                MainSection.SEARCH -> RailTab.SEARCH
+                MainSection.HOME -> RailTab.HOME
+                MainSection.LIVE_TV -> RailTab.LIVE_TV
+                MainSection.MOVIES -> RailTab.MOVIES
+                MainSection.SERIES -> if (seriesLens == SeriesLens.VARIETY) RailTab.VARIETY else RailTab.DRAMA
+                MainSection.DOWNLOADS -> RailTab.DOWNLOADS
+                MainSection.FILES -> RailTab.FILES
+                else -> RailTab.MORE
+            }
+            // Focus-to-preview on the rail: D-pad focus resting on an entry for ~150 ms opens that
+            // section's content panel WITHOUT moving focus out of the rail (OK / ▶ enters the
+            // content). 검색 is left for OK / ▶ because it focuses a search field.
+            var railPreviewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+            val previewRailTab: (RailTab) -> Unit = { tab ->
+                railPreviewJob?.cancel()
+                if (tab != RailTab.SEARCH && playerMode == PlayerMode.NONE) {
+                    railPreviewJob = scope.launch {
+                        kotlinx.coroutines.delay(RAIL_FOCUS_PREVIEW_MS)
+                        when (tab) {
+                            RailTab.DRAMA -> { seriesVm.setLens(SeriesLens.DRAMA); if (selectedSection != MainSection.SERIES) selectFromNav(MainSection.SERIES) }
+                            RailTab.VARIETY -> { seriesVm.setLens(SeriesLens.VARIETY); if (selectedSection != MainSection.SERIES) selectFromNav(MainSection.SERIES) }
+                            RailTab.LIVE_TV -> if (selectedSection != MainSection.LIVE_TV) { liveVm.openAllChannels(); selectFromNav(MainSection.LIVE_TV) }
+                            RailTab.MOVIES -> if (selectedSection != MainSection.MOVIES) selectFromNav(MainSection.MOVIES)
+                            RailTab.HOME -> if (selectedSection != MainSection.HOME) selectFromNav(MainSection.HOME)
+                            RailTab.DOWNLOADS -> if (selectedSection != MainSection.DOWNLOADS) selectFromNav(MainSection.DOWNLOADS)
+                            RailTab.FILES -> if (selectedSection != MainSection.FILES) selectFromNav(MainSection.FILES)
+                            RailTab.MORE -> if (selectedSection != MainSection.MORE && selectedSection != MainSection.SETTINGS) selectFromNav(MainSection.MORE)
+                            RailTab.SEARCH -> Unit
+                        }
+                    }
+                }
+            }
+            // OK on a rail entry: show it and hand D-pad focus into the content it just showed.
+            val selectRailTab: (RailTab) -> Unit = { tab ->
+                railPreviewJob?.cancel()
+                when (tab) {
+                    RailTab.DRAMA -> { seriesVm.setLens(SeriesLens.DRAMA); selectFromNav(MainSection.SERIES) }
+                    RailTab.VARIETY -> { seriesVm.setLens(SeriesLens.VARIETY); selectFromNav(MainSection.SERIES) }
+                    RailTab.LIVE_TV -> { liveVm.openAllChannels(); selectFromNav(MainSection.LIVE_TV) }
+                    RailTab.HOME -> selectFromNav(MainSection.HOME)
+                    RailTab.MOVIES -> selectFromNav(MainSection.MOVIES)
+                    RailTab.DOWNLOADS -> selectFromNav(MainSection.DOWNLOADS)
+                    RailTab.FILES -> selectFromNav(MainSection.FILES)
+                    RailTab.MORE -> selectFromNav(MainSection.MORE)
+                    RailTab.SEARCH -> selectFromNav(MainSection.SEARCH)
+                }
+                scope.launch {
+                    withFrameNanos { }
+                    val enter = when (tab) {
+                        RailTab.HOME -> homeEntry
+                        RailTab.LIVE_TV -> guideEntry
+                        RailTab.MOVIES, RailTab.DRAMA, RailTab.VARIETY -> vodEntry
+                        RailTab.DOWNLOADS -> downloadsEntry
+                        RailTab.FILES -> filesEntry
+                        RailTab.SEARCH -> searchEntry
+                        RailTab.MORE -> moreEntry
+                    }
+                    if (enter?.invoke() != true) runCatching { contentAreaFocus.requestFocus() }
+                }
+            }
             tv.own.owntv.features.shell.components.StageRail(
                 state = railState,
                 size = railSize,
                 length = navLength,
-                selected = selectedSection,
-                visibleSections = visibleSections,
-                onSelect = selectFromNav,
-                count = { section -> railCounts[section]?.takeIf { it > 0 } },
-                detail = { section -> railDetail(section, railDetails) },
-                profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
-                profileLine = stringResource(R.string.shell_rail_profile_line, playlistLabel),
-                onSwitchProfile = onSwitchProfile,
-                onPickAvatar = { showAvatarPicker = true },
-                avatarId = avatarId,
-                avatarPath = avatarPath,
+                selected = selectedRailTab,
+                onSelect = selectRailTab,
+                count = { tab ->
+                    when (tab) {
+                        RailTab.DRAMA -> seriesLensCategoryIds(seriesAllRailItems, SeriesLens.DRAMA)?.sumOf { id -> seriesRailCounts[LiveKey.Folder(id)] ?: 0 }?.takeIf { it > 0 }
+                        RailTab.VARIETY -> seriesLensCategoryIds(seriesAllRailItems, SeriesLens.VARIETY)?.sumOf { id -> seriesRailCounts[LiveKey.Folder(id)] ?: 0 }?.takeIf { it > 0 }
+                        RailTab.LIVE_TV -> railCounts[MainSection.LIVE_TV]?.takeIf { it > 0 }
+                        RailTab.MOVIES -> railCounts[MainSection.MOVIES]?.takeIf { it > 0 }
+                        RailTab.DOWNLOADS -> railCounts[MainSection.DOWNLOADS]?.takeIf { it > 0 }
+                        RailTab.FILES -> railCounts[MainSection.FILES]?.takeIf { it > 0 }
+                        else -> null
+                    }
+                },
+                detail = { tab ->
+                    when (tab) {
+                        RailTab.HOME -> railDetail(MainSection.HOME, railDetails)
+                        RailTab.LIVE_TV -> railDetail(MainSection.LIVE_TV, railDetails)
+                        RailTab.MOVIES -> railDetail(MainSection.MOVIES, railDetails)
+                        RailTab.DRAMA, RailTab.VARIETY -> railDetail(MainSection.SERIES, railDetails)
+                        RailTab.DOWNLOADS -> railDetail(MainSection.DOWNLOADS, railDetails)
+                        RailTab.FILES -> railDetail(MainSection.FILES, railDetails)
+                        RailTab.MORE -> railDetail(MainSection.MORE, railDetails)
+                        else -> null
+                    }
+                },
                 selectedItemFocusRequester = sidebarFocus,
                 contentFocusRequester = contentAreaFocus,
-                enterContent = when (selectedSection) {
-                    MainSection.HOME -> homeEntry
-                    MainSection.EPG, MainSection.LIVE_TV -> guideEntry
-                    MainSection.MOVIES, MainSection.SERIES -> vodEntry
-                    MainSection.DOWNLOADS -> downloadsEntry
-                    MainSection.FILES -> filesEntry
-                    MainSection.SEARCH -> searchEntry
-                    MainSection.MORE -> moreEntry
-                    MainSection.SPORTS -> sportsEntry
-                    else -> null
+                enterContent = when (selectedRailTab) {
+                    RailTab.HOME -> homeEntry
+                    RailTab.LIVE_TV -> guideEntry
+                    RailTab.MOVIES, RailTab.DRAMA, RailTab.VARIETY -> vodEntry
+                    RailTab.DOWNLOADS -> downloadsEntry
+                    RailTab.FILES -> filesEntry
+                    RailTab.SEARCH -> searchEntry
+                    RailTab.MORE -> moreEntry
                 },
                 onFocused = { focusedLayer = ShellLayer.SIDEBAR },
+                onItemFocused = previewRailTab,
                 nowPlaying = nowPlayingRail,
                 onNowPlaying = enterNowPlaying,
             )
@@ -1766,6 +1882,19 @@ fun OwnTVShell(
         val isFull = playerMode == PlayerMode.FULLSCREEN
         // Custom TV버전01: whether the VOD loading poster is up (its spinner replaces the HUD's own).
         val vodPosterState = remember { tv.own.owntv.player.VodPosterState() }
+        // Custom TV버전06: Back out of the player — the block has left composition (SurfaceView
+        // detached); stop the active engine on the next main-loop turn. Never while attached.
+        DisposableEffect(Unit) {
+            onDispose {
+                if (pendingEngineStop) {
+                    pendingEngineStop = false
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        stopEngineAfterPlayerExit(liveVm, player)
+                    }
+                }
+                playerExitGuard.set(false)
+            }
+        }
         Box(
             modifier = (if (isFull || inPip) {
                 Modifier.fillMaxSize().background(Color.Black)
@@ -1904,16 +2033,60 @@ fun OwnTVShell(
                         }
                     }
                 }
+                // Custom TV버전06: the player's left list (film category / show episodes) — available
+                // for a film or an episode in full screen. A single OK with the controls hidden (or a
+                // click on the picture) opens it; D-pad focus lands on the playing row inside it.
+                val vodSideAvailable = isFull && !inPip && (
+                    (zapSource == MainSection.MOVIES && playingMovie != null) ||
+                        (zapSource == MainSection.SERIES && playingSeries != null)
+                    )
+                val vodSidePlayingId: Long? = when (zapSource) {
+                    MainSection.MOVIES -> playingMovie?.id
+                    MainSection.SERIES -> playingEpisodeId
+                    else -> null
+                }
+                // Leaving full screen (or another item without a list) puts the list away.
+                LaunchedEffect(playerMode, vodSideAvailable) {
+                    if (!vodSideAvailable) { vodSideListOpen = false; vodSidePreview = null }
+                }
+                // Opening it (or an item starting from it) lands the highlight on the playing item.
+                LaunchedEffect(vodSideListOpen, vodSidePlayingId) {
+                    if (vodSideListOpen && vodSidePlayingId != null) {
+                        vodSideHighlightId = vodSidePlayingId
+                        vodSidePreview = null
+                    }
+                }
+                // A click on the bare picture (not on a control) toggles the list — the phone's tap.
+                val vodSideTap = if (vodSideAvailable) {
+                    Modifier.pointerInput(vodSideAvailable) {
+                        detectTapGestures {
+                            if (vodSideListOpen) { vodSideListOpen = false; vodSidePreview = null }
+                            else { vodSideListOpen = true }
+                        }
+                    }
+                } else Modifier
+                Box(Modifier.fillMaxSize().then(vodSideTap)) {
                 PlayerHud(
                     player = if (liveOnExo) liveVm.previewEngine else mpvEngine, // HUD drives the active engine
                     onBack = exitPlayer,
+                    // Custom TV버전06: the bottom bar's `홈` tool — end playback and land on Home.
+                    onHome = exitPlayerToHome,
+                    // Custom TV버전06: single OK with the controls hidden opens the left list.
+                    onOpenVideoList = if (vodSideAvailable) {
+                        {
+                            vodSideHighlightId = vodSidePlayingId ?: -1L
+                            vodSidePreview = null
+                            vodSideListOpen = true
+                        }
+                    } else null,
+                    sideListOpen = vodSideListOpen,
                     // Custom TV버전01: while the VOD loading poster is up, keep the HUD's buffering spinner off it.
                     posterShowing = vodPosterState.showing,
                     onPip = dockPlayer, // PiP/dock works for live on either engine now
                     onAudioMode = toAudioMode,
                     // The channel-list overlay draws ABOVE the HUD; while it's open the HUD goes inert so
                     // its hide/error focus grabs can't yank D-pad focus off the overlay.
-                    inert = showChannelList || showHistoryList || showCategoryBrowser || showSubtitleSearch || showLocalSubPicker || showFolderSubs || showSubFolderPicker || showOtherChannels || archiveFor != null,
+                    inert = showChannelList || showHistoryList || showCategoryBrowser || showSubtitleSearch || showLocalSubPicker || showFolderSubs || showSubFolderPicker || showOtherChannels || archiveFor != null || vodSideListOpen,
                     onChannelUp = zap?.let { z -> { z(-1) } },
                     onChannelDown = zap?.let { z -> { z(1) } },
                     onOpenChannelList = if (isTunedLive && liveCanZap) { { showChannelList = true } } else null,
@@ -2046,8 +2219,73 @@ fun OwnTVShell(
                     sources = previewChannel?.takeIf { isTunedLive }?.let { ch ->
                         tv.own.owntv.player.HudSources(load = { channelVersions.of(ch) }, playingId = ch.id, onPick = liveVm::ensurePlaying)
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    // While the list is on screen the HUD chrome shifts right, clear of the panel.
+                    modifier = Modifier.fillMaxSize().padding(start = if (vodSideListOpen) tv.own.owntv.player.PlayerSideListWidth + 32.dp else 0.dp),
                 )
+                // Custom TV버전06: the mobile-style video/episode left list. Its rows are the D-pad
+                // targets: opening it lands focus on the highlighted (playing) row — the remote can
+                // ▲▼ scroll, OK highlight/play (two-step), ◀ exit back to the picture's controls.
+                if (vodSideListOpen && vodSideAvailable) {
+                    val sideListFocus = remember { FocusRequester() }
+                    val sidePreviewFocus = remember { FocusRequester() }
+                    val sideIsEpisode = zapSource == MainSection.SERIES
+                    val sideLoading: Boolean
+                    val sideItems: List<tv.own.owntv.player.PlayerSideItem>
+                    val sideTitle: String
+                    if (sideIsEpisode) {
+                        val show = playingSeries
+                        sideLoading = false
+                        sideItems = show?.let { tv.own.owntv.player.rememberSeriesSideItems(seriesVm, it) }.orEmpty()
+                        sideTitle = show?.name.orEmpty()
+                    } else {
+                        val loaded = tv.own.owntv.player.rememberMovieSideItems(movieVm, playingMovie)
+                        sideLoading = !loaded.first
+                        sideItems = loaded.second
+                        sideTitle = loaded.third
+                    }
+                    val sideEmptyText = if (sideIsEpisode) stringResource(R.string.content_no_episodes) else stringResource(R.string.content_no_movies_here)
+                    tv.own.owntv.player.PlayerSideListOverlay(
+                        title = sideTitle,
+                        rows = sideItems,
+                        playingId = vodSidePlayingId,
+                        highlightedId = vodSideHighlightId,
+                        preview = vodSidePreview,
+                        loading = sideLoading,
+                        emptyText = sideEmptyText,
+                        onPickRow = { item ->
+                            if (item.id == vodSideHighlightId) {
+                                // Second OK / or a click on the highlighted row: start it (unless playing).
+                                if (item.id != vodSidePlayingId) {
+                                    vodSidePreview = null
+                                    if (item.kind == tv.own.owntv.player.PlayerSideKind.EPISODE) seriesVm.playSideEpisode(item.id)
+                                    else movieVm.playSideMovie(item.id)
+                                }
+                            } else {
+                                vodSideHighlightId = item.id
+                                vodSidePreview = if (item.id == vodSidePlayingId) null
+                                else tv.own.owntv.player.PlayerSidePreview(item.kind, item.id, item.title, item.posterUrl)
+                            }
+                        },
+                        onPlayPreview = {
+                            val p = vodSidePreview
+                            if (p != null) {
+                                vodSidePreview = null
+                                if (p.kind == tv.own.owntv.player.PlayerSideKind.EPISODE) seriesVm.playSideEpisode(p.id)
+                                else movieVm.playSideMovie(p.id)
+                            }
+                        },
+                        onDismiss = { vodSideListOpen = false; vodSidePreview = null },
+                        onSearch = {
+                            // The list's 🔍: end playback cleanly and open Search (the phone's rule).
+                            exitPlayer()
+                            onSelectSection(MainSection.SEARCH)
+                        },
+                        listFocus = sideListFocus,
+                        previewFocus = sidePreviewFocus,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                }
                 goalToast?.let { a ->
                     tv.own.owntv.features.sports.GoalToast(a, Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 45.mpx, end = 60.mpx))
                 }
@@ -2410,6 +2648,21 @@ private fun railDetail(section: MainSection, d: RailDetails): String? = when (se
     MainSection.MORE -> stringResource(R.string.shell_rail_detail_more)
     else -> null
 }
+
+/**
+ * Custom TV버전06: stops whatever the full-screen player was running, called only AFTER the player
+ * block (and its SurfaceView) has left composition — the TV counterpart of Mobile 716ab3b's Back
+ * fix. The resume positions were already snapshotted synchronously and are saved asynchronously.
+ */
+private fun stopEngineAfterPlayerExit(liveVm: LiveViewModel, player: OwnTVPlayer) {
+    // Back out of full screen: live detaches its tuner, clears the rewind and (with preview off)
+    // stops the Exo stream; mpv is stopped on the main thread right after.
+    runCatching { liveVm.onFullscreenExited() }
+    runCatching { player.stop() }
+}
+
+/** Custom TV버전06: how long D-pad focus must rest on a rail entry before its section previews. */
+private const val RAIL_FOCUS_PREVIEW_MS = 150L
 
 /** How recently ◀ / ▶ or [focusRail] must have happened for a rail visit to open the rail. */
 private const val RAIL_KEY_WINDOW_MS = 400L

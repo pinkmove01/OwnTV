@@ -4,6 +4,26 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import tv.own.owntv.ui.stage.StageFocus
+import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.stage.stageGlass
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -60,7 +80,7 @@ private const val SUB_DELAY_MAX_MS = 60_000
 
 @Composable
 internal fun TrackDialog(
-    title: String,
+    title: String?,
     tracks: List<TrackOption>,
     onSelect: (TrackOption) -> Unit,
     onOff: (() -> Unit)?,
@@ -84,6 +104,12 @@ internal fun TrackDialog(
     subDelayMs: Int = 0,
     onAdjustSubDelay: ((Int) -> Unit)? = null,
     onResetSubDelay: () -> Unit = {},
+    // Custom TV버전06: the subtitle sheet (title null) — 꺼짐 under the tracks right above
+    // 자막 추가, and the 자막 위아래 위치 slider right below the top search pill row.
+    offAtBottom: Boolean = false,
+    subPositionPercent: Int? = null,
+    onStepSubPosition: ((Int) -> Unit)? = null,
+    onResetSubPosition: (() -> Unit)? = null,
 ) {
     val focus = remember { FocusRequester() }
     BackHandler { onDismiss() }
@@ -93,6 +119,15 @@ internal fun TrackDialog(
     // that row, so requestFocus would throw "not initialized" and focus would fall back to the first item.
     val selectedIndex = tracks.indexOfFirst { it.selected }
     val focusOff = onOff != null && selectedIndex < 0
+    // Custom TV버전06: the top pill row (OpenSubtitles 검색 + folder) and the position slider sit
+    // above the track list on the subtitle sheet; the item indices below count them.
+    val hasAddSection = onSelectLocalSubtitle != null || onFindSubtitleInFolder != null
+    val topSearchRow = onSearchSubtitles != null || hasAddSection
+    val positionRow = subPositionPercent != null && onStepSubPosition != null
+    val headerCount = (if (topSearchRow) 1 else 0) + (if (positionRow) 1 else 0)
+    val offCount = if (onOff != null && !offAtBottom) 1 else 0
+    val emptyNoteCount = if (tracks.isEmpty() && onOff == null) 1 else 0
+    val offItem = if (onOff == null) 0 else if (offAtBottom) headerCount + emptyNoteCount + tracks.size else headerCount
     // Safety net: the per-row one-shot requestFocus below can fire while the dialog window is still
     // mid-transition (seen on HDR/HDR10/DTS streams, whose surface re-layout delays window focus) or
     // before the engine has reported the tracks at all — leaving the dialog with NO focused row and
@@ -101,30 +136,56 @@ internal fun TrackDialog(
     // composes, its focusRequester never attaches, and focus falls back to the first row ("Off").
     // Scroll it into view before requesting focus.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(tracks.size, focusOff) {
-        val target = if (selectedIndex >= 0) selectedIndex + (if (onOff != null) 1 else 0) else 0
+    LaunchedEffect(tracks.size, selectedIndex, onOff != null, topSearchRow, positionRow) {
+        val target = when {
+            selectedIndex >= 0 -> headerCount + offCount + selectedIndex
+            onOff != null -> offItem
+            else -> 0
+        }
         repeat(10) {
             androidx.compose.runtime.withFrameNanos { }
-            if (selectedIndex >= 0) runCatching { listState.scrollToItem(target) }
+            runCatching { listState.scrollToItem(target) }
             if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             delay(50)
         }
     }
     DialogScaffold(title = title, onDismiss = onDismiss, state = listState) {
+        if (topSearchRow) {
+            item(key = "subtitle-top-row") {
+                SubtitleTopSearchRow(
+                    onSearch = onSearchSubtitles,
+                    onFolder = onFindSubtitleInFolder ?: onSelectLocalSubtitle,
+                )
+            }
+        }
+        if (positionRow) {
+            item(key = "subtitle-position-row") {
+                SubtitlePositionRow(
+                    percent = subPositionPercent ?: 0,
+                    onStep = onStepSubPosition ?: {},
+                    onReset = onResetSubPosition,
+                )
+            }
+        }
         if (tracks.isEmpty() && onOff == null) {
             item { Text(stringResource(R.string.player_no_tracks), style = stageText(18, 400), color = StageColors.Muted, modifier = Modifier.padding(vertical = 10.mpx)) }
         }
-        if (onOff != null) {
-            item {
+        if (onOff != null && !offAtBottom) {
+            item(key = "off-row") {
                 if (focusOff) LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos {}; runCatching { focus.requestFocus() } }
-                OptionRow(label = stringResource(R.string.common_off), selected = selectedIndex < 0, modifier = if (focusOff) Modifier.focusRequester(focus) else Modifier, onClick = onOff)
+                TrackPillRow(
+                    label = stringResource(R.string.common_off),
+                    selected = selectedIndex < 0,
+                    modifier = if (focusOff) Modifier.focusRequester(focus) else Modifier,
+                    onClick = onOff,
+                )
             }
         }
         items(tracks.size) { index ->
             val track = tracks[index]
             val focusThis = index == selectedIndex || (selectedIndex < 0 && onOff == null && index == 0)
             if (focusThis) LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos {}; runCatching { focus.requestFocus() } }
-            OptionRow(
+            TrackPillRow(
                 // Image-based subs (PGS/VOBSUB/DVB) play via the ExoPlayer handoff on VOD — mark them so
                 // it's clear they're a different kind of track, but they're fully selectable.
                 label = if (!track.image) track.displayLabel() else stringResource(R.string.player_image_track, track.displayLabel()),
@@ -133,12 +194,21 @@ internal fun TrackDialog(
                 onClick = { onSelect(track) },
             )
         }
-        // ADD SUBTITLES (subtitles dialog, movie/episode only) — OpenSubtitles search + local file.
-        if (onSearchSubtitles != null || onSelectLocalSubtitle != null || onFindSubtitleInFolder != null) {
-            item { tv.own.owntv.ui.stage.StagePopupLabel(stringResource(R.string.player_add_subtitles), Modifier.padding(top = 12.mpx)) }
-            if (onSearchSubtitles != null) {
-                item { ActionRow(stringResource(R.string.player_search_subtitles), OwnTVIcon.SEARCH, onSearchSubtitles) }
+        if (onOff != null && offAtBottom) {
+            item(key = "off-row-bottom") {
+                if (focusOff) LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos {}; runCatching { focus.requestFocus() } }
+                OffSmallRow(
+                    label = stringResource(R.string.common_off),
+                    checked = selectedIndex < 0,
+                    onClick = onOff,
+                    modifier = if (focusOff) Modifier.focusRequester(focus) else Modifier,
+                )
             }
+        }
+        // ADD SUBTITLES (subtitles dialog, movie/episode only) — local file / folder. The
+        // OpenSubtitles search lives in the top pill row above (Custom TV버전06).
+        if (hasAddSection) {
+            item { tv.own.owntv.ui.stage.StagePopupLabel(stringResource(R.string.player_add_subtitles), Modifier.padding(top = 12.mpx)) }
             if (onSelectLocalSubtitle != null) {
                 item { ActionRow(stringResource(R.string.player_select_local_subtitle), OwnTVIcon.FOLDER, onSelectLocalSubtitle) }
             }
@@ -193,6 +263,238 @@ internal fun TrackDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Custom TV버전06: the subtitle sheet's top pill row — the centred OpenSubtitles 검색 glass pill
+ * and a matching glass folder button right beside it (local file / folder picker). Both are
+ * focusable Stage surfaces, so the remote reaches them with ▲ from the slider / track list.
+ */
+@Composable
+private fun SubtitleTopSearchRow(onSearch: (() -> Unit)?, onFolder: (() -> Unit)?) {
+    val a = stageAccent
+    val searchFocus = remember { FocusRequester() }
+    val folderFocus = remember { FocusRequester() }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.mpx),
+        horizontalArrangement = Arrangement.spacedBy(10.mpx, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onSearch != null) {
+            val label = stringResource(R.string.player_search_subtitles)
+            StageSurface(
+                onClick = onSearch,
+                radius = 34.mpx,
+                focusStyle = StageFocus.FX,
+                idle = Modifier.stageGlass(34.mpx, overContent = true),
+                modifier = Modifier.height(56.mpx).focusRequester(searchFocus),
+            ) { focused ->
+                Row(
+                    Modifier.padding(horizontal = 26.mpx),
+                    horizontalArrangement = Arrangement.spacedBy(10.mpx),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OwnTVIcon(OwnTVIcon.SEARCH, if (focused) a.accent else StageColors.Text, Modifier.size(22.mpx))
+                    Text(
+                        label,
+                        style = stageText(20, 700),
+                        color = if (focused) a.accent else StageColors.Text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (onFolder != null) {
+            val description = stringResource(R.string.player_subtitle_find_in_folder)
+            StageSurface(
+                onClick = onFolder,
+                radius = 34.mpx,
+                focusStyle = StageFocus.FX,
+                idle = Modifier.stageGlass(34.mpx, overContent = true),
+                modifier = Modifier.height(56.mpx).width(84.mpx).focusRequester(folderFocus).semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) { focused ->
+                OwnTVIcon(OwnTVIcon.FOLDER, if (focused) a.accent else StageColors.Text, Modifier.size(24.mpx))
+            }
+        }
+    }
+}
+
+/**
+ * Custom TV버전06: 자막 위아래 위치 — the owner's subtitle popup: title and % readout, the one-line
+ * explanation, and a horizontal bar. ◀ ▶ move the subtitle down/up by [SubtitleTuningStore.BOTTOM_STEP_PERCENT]
+ * (0 % = bottom edge); OK resets to 0 %. Full D-pad focus: it is an ordinary row in the dialog's list.
+ */
+@Composable
+private fun SubtitlePositionRow(
+    percent: Int,
+    onStep: (Int) -> Unit,
+    onReset: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val a = stageAccent
+    val max = SubtitleTuningStore.MAX_BOTTOM_PERCENT
+    val step = SubtitleTuningStore.BOTTOM_STEP_PERCENT
+    val value = percent.coerceIn(SubtitleTuningStore.MIN_BOTTOM_PERCENT, max)
+    val fraction = value / max.toFloat()
+    StageSurface(
+        onClick = { onReset?.invoke() },
+        radius = 16.mpx,
+        focusStyle = StageFocus.FX,
+        idle = Modifier.background(StageColors.Ink.copy(alpha = 0.05f), RoundedCornerShape(16.mpx)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.mpx)
+            .onPreviewKeyEvent { e ->
+                val delta = when (e.key) {
+                    Key.DirectionLeft -> -step
+                    Key.DirectionRight -> step
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (e.type == KeyEventType.KeyDown) onStep(delta)
+                true
+            },
+    ) { focused ->
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.mpx, vertical = 14.mpx),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.settings_subtitle_vertical_position),
+                    style = stageText(20, 700),
+                    color = if (focused) a.accent else StageColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    stringResource(R.string.player_percent, value),
+                    style = stageText(19, 700),
+                    color = if (focused) a.accent else StageColors.Muted,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                stringResource(R.string.settings_subtitle_vertical_position_desc),
+                style = stageText(15, 500),
+                color = StageColors.Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.mpx),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.mpx)
+                    .height(18.mpx)
+                    .drawBehind {
+                        val cy = size.height / 2f
+                        val track = 5.mpx.toPx()
+                        val r = CornerRadius(track / 2f)
+                        drawRoundRect(StageColors.Ink.copy(alpha = 0.18f), topLeft = Offset(0f, cy - track / 2f), size = Size(size.width, track), cornerRadius = r)
+                        drawRoundRect(a.accent.copy(alpha = if (focused) 1f else 0.85f), topLeft = Offset(0f, cy - track / 2f), size = Size(size.width * fraction, track), cornerRadius = r)
+                        val cx = (size.width - 18.mpx.toPx()).coerceAtLeast(0f) * fraction + 9.mpx.toPx()
+                        drawCircle(a.accent, radius = 9.mpx.toPx(), center = Offset(cx.coerceIn(9.mpx.toPx(), size.width - 9.mpx.toPx()), cy))
+                    },
+            )
+        }
+    }
+}
+
+/**
+ * Custom TV버전06: a subtitle / audio track row — a pill-shaped Stage FX row. The selected row
+ * carries the purple (#A46BFF) → pink (#FF5FA8) gradient pill border and one bare mint ✓;
+ * unselected rows carry no checkbox, radio or oval outline at all.
+ */
+@Composable
+private fun TrackPillRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val a = stageAccent
+    val shape = RoundedCornerShape(50)
+    StageSurface(
+        onClick = onClick,
+        radius = 34.mpx,
+        focusStyle = StageFocus.FX,
+        idle = if (selected) Modifier.background(StageColors.Ink.copy(alpha = 0.10f), shape) else Modifier,
+        modifier = modifier.fillMaxWidth().height(68.mpx),
+    ) { focused ->
+        Row(
+            Modifier.fillMaxSize().then(if (selected) Modifier.trackPillRim() else Modifier).padding(horizontal = 24.mpx),
+            horizontalArrangement = Arrangement.spacedBy(14.mpx),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                style = stageText(21, 600),
+                color = if (focused) a.accent else StageColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) OwnTVIcon(OwnTVIcon.CHECK, a.accent, Modifier.size(24.mpx))
+        }
+    }
+}
+
+private val TrackPillStart = Color(0xFFA46BFF)
+private val TrackPillEnd = Color(0xFFFF5FA8)
+
+/** The purple → pink gradient pill border of the selected track row. */
+private fun Modifier.trackPillRim(): Modifier = drawBehind {
+    val stroke = 3.mpx.toPx()
+    val half = stroke / 2f
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(TrackPillStart, TrackPillEnd),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        ),
+        topLeft = Offset(half, half),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius((size.height / 2f - half).coerceAtLeast(0f)),
+        style = Stroke(stroke),
+    )
+}
+
+/**
+ * Custom TV버전06: the subtitle sheet's 꺼짐 row — smaller and compact, right above the 자막 추가
+ * section.
+ */
+@Composable
+private fun OffSmallRow(
+    label: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val a = stageAccent
+    StageSurface(
+        onClick = onClick,
+        radius = 14.mpx,
+        focusStyle = StageFocus.FX,
+        modifier = modifier.fillMaxWidth().height(44.mpx),
+    ) { focused ->
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.mpx),
+            horizontalArrangement = Arrangement.spacedBy(10.mpx),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                style = stageText(17, 600),
+                color = if (focused) a.accent else StageColors.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (checked) OwnTVIcon(OwnTVIcon.CHECK, a.accent, Modifier.size(19.mpx))
         }
     }
 }
@@ -470,7 +772,7 @@ private fun StepButton(label: String, enabled: Boolean, modifier: Modifier = Mod
  */
 @Composable
 private fun DialogScaffold(
-    title: String,
+    title: String?,
     onDismiss: () -> Unit,
     // Applied to the list, so it sees the rows' keys first (a guard against a still-held OK).
     modifier: Modifier = Modifier,

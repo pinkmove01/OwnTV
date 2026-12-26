@@ -126,6 +126,12 @@ private sealed interface TuneOsd {
 fun PlayerHud(
     player: PlaybackEngine,
     onBack: () -> Unit,
+    /** Custom TV버전06: the bottom bar's `홈` tool — end playback and land on Home. */
+    onHome: (() -> Unit)? = null,
+    /** Custom TV버전06: a single OK with the controls hidden opens the video/episode left list. */
+    onOpenVideoList: (() -> Unit)? = null,
+    /** Custom TV버전06: true while the shell draws the side list overlay; keeps the controls up. */
+    sideListOpen: Boolean = false,
     modifier: Modifier = Modifier,
     onPip: (() -> Unit)? = null,
     // Switch to audio-only mode (stops video decode, surfaces the top-bar now-playing bar). Null hides it.
@@ -315,7 +321,7 @@ fun PlayerHud(
     val reportContext = androidx.compose.ui.platform.LocalContext.current
     val reportResources = androidx.compose.ui.platform.LocalResources.current
     var wakeTick by remember { mutableIntStateOf(0) }
-    val forceShow = error != null || dialog != HudDialog.NONE
+    val forceShow = error != null || dialog != HudDialog.NONE || sideListOpen
     // First Back hides the controls (instead of leaving the channel); with the controls already hidden
     // this handler is disabled, so Back falls through to the shell, which exits the player. Also disabled
     // while an error/dialog is up (a dialog handles its own Back; an error should exit).
@@ -691,7 +697,15 @@ fun PlayerHud(
         if (!controlsVisible && !showNextCard) {
             Box(
                 Modifier.fillMaxSize().focusRequester(catchFocus).focusable()
-                    .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key != Key.Back) { controlsVisible = true; true } else false },
+                    .onKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key != Key.Back) {
+                            // Custom TV버전06: a single OK with the controls hidden opens the
+                            // video/episode left list (the phone's single tap on the picture).
+                            if (tv.own.owntv.player.isPlayerOkKey(e.key) && onOpenVideoList != null) onOpenVideoList.invoke()
+                            controlsVisible = true
+                            true
+                        } else false
+                    },
             )
         }
 
@@ -825,7 +839,7 @@ fun PlayerHud(
                     },
                     favorite = favorite, onToggleFavorite = onToggleFavorite,
                     onOpenDialog = { dialog = it }, onPip = onPip, onAudioMode = onAudioMode,
-                    onMultiview = onMultiview, onRecordThis = onRecordThis, recordingThis = recordingThis, onBack = onBack,
+                    onMultiview = onMultiview, onRecordThis = onRecordThis, recordingThis = recordingThis, onBack = onBack, onHome = onHome ?: onBack,
                     modifier = Modifier.align(Alignment.BottomStart),
                 )
             }
@@ -1032,8 +1046,16 @@ fun PlayerHud(
                 }
             }
             val subDelay by player.subDelayMs.collectAsStateWithLifecycle()
+            // Custom TV버전06: the subtitle sheet's vertical-position slider writes the same
+            // SubtitleTuningStore the Settings page and the subtitle overlay collect.
+            val subContext = androidx.compose.ui.platform.LocalContext.current
+            val subTuning = remember(subContext) { SubtitleTuningStore.get(subContext) }
+            val subBottomPercent by subTuning.bottomPercent.collectAsStateWithLifecycle()
             TrackDialog(
-                stringResource(R.string.player_subtitles), subTracks,
+                // Custom TV버전06: the subtitle sheet matches the owner's photo — no heading; the
+                // OpenSubtitles 검색 pill + folder button at the top, 자막 위아래 위치 slider under
+                // them, then the language list, with 꺼짐 below the tracks.
+                null, subTracks,
                 onSelect = { player.selectSubtitle(it.mpvId); dialog = HudDialog.NONE },
                 onOff = { player.disableSubtitles(); dialog = HudDialog.NONE },
                 onDismiss = { dialog = HudDialog.NONE },
@@ -1045,6 +1067,10 @@ fun PlayerHud(
                 subDelayMs = subDelay,
                 onAdjustSubDelay = if (player.subtitleTimingAvailable()) player::adjustSubtitleDelay else null,
                 onResetSubDelay = player::resetSubtitleDelay,
+                offAtBottom = true,
+                subPositionPercent = subBottomPercent,
+                onStepSubPosition = { delta -> subTuning.setBottomPercent(subBottomPercent + delta) },
+                onResetSubPosition = { subTuning.setBottomPercent(SubtitleTuningStore.DEFAULT_BOTTOM_PERCENT) },
             )
         }
         HudDialog.SPEED -> SpeedDialog(current = speed, onSelect = { player.setSpeed(it); dialog = HudDialog.NONE }, onDismiss = { dialog = HudDialog.NONE })

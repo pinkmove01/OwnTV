@@ -473,6 +473,12 @@ internal fun LiveCategories(
     onRowFocused: () -> Unit = {},
     /** Which row has focus as the user moves (Movies / Series: CH± steps from it without selecting). */
     onRowFocus: (Int) -> Unit = {},
+    /**
+     * Custom TV버전06: focus-to-preview — a category just took D-pad focus and stayed there for
+     * [CATEGORY_FOCUS_PREVIEW_MS]; the screen selects it (or shows its group) so the poster grid /
+     * channel list updates without an OK press. Debounced so holding ▲/▼ does not thrash.
+     */
+    onRowFocusPreview: ((Int) -> Unit)? = null,
     /** The sheet's heading and the line beside it; the TV Guide says "Guide category · Same list as Live TV". */
     sheetTitle: String = stringResource(R.string.content_category_browser_title),
     sheetHint: String = stringResource(R.string.common_nav_live_tv),
@@ -495,6 +501,13 @@ internal fun LiveCategories(
     val scope = rememberCoroutineScope()
     // CH+/− in the categories changes the selection; the highlight follows it there.
     var hasFocus by remember { mutableStateOf(false) }
+    // Custom TV버전06: the row D-pad focus settled on; after a short debounce it previews.
+    var previewRow by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(previewRow) {
+        val idx = previewRow ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(CATEGORY_FOCUS_PREVIEW_MS)
+        onRowFocusPreview?.invoke(idx)
+    }
     LaunchedEffect(selectedIndex) {
         val pos = visible.indexOf(selectedIndex)
         if (!hasFocus || pos < 0) return@LaunchedEffect
@@ -552,7 +565,10 @@ internal fun LiveCategories(
                 .fillMaxWidth()
                 .weight(1f)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { hasFocus = it.hasFocus }
+                .onFocusChanged {
+                    hasFocus = it.hasFocus
+                    if (!it.hasFocus) previewRow = null
+                }
                 .focusProperties {
                     onEnter = {
                         val pos = visible.indexOf(selectedIndex)
@@ -600,7 +616,12 @@ internal fun LiveCategories(
                 }
                 item(key = entry.item.key.toString()) {
                     val rowModifier = Modifier.focusRequester(rowFocusers[pos]).then(rightKey)
-                        .onFocusChanged { if (it.hasFocus) onRowFocus(index) }
+                        .onFocusChanged {
+                            if (it.hasFocus) {
+                                onRowFocus(index)
+                                previewRow = index
+                            }
+                        }
                     val selected = index == selectedIndex
                     if (sheet) {
                         StageSheetItem(
@@ -670,3 +691,6 @@ private fun LiveColumnItem(
         }
     }
 }
+
+/** Custom TV버전06: how long a category row must hold D-pad focus before it previews. */
+internal const val CATEGORY_FOCUS_PREVIEW_MS = 150L

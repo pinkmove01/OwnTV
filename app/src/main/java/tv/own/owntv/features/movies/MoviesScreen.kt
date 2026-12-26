@@ -479,6 +479,12 @@ fun MoviesScreen(
             }
         }
     }
+    // Custom TV버전06: focus-to-preview — moving D-pad focus onto a category updates the poster
+    // grid right away (debounced inside LiveCategories); a sealed/locked category still waits for OK.
+    val onCategoryFocusPreview: (Int) -> Unit = { idx ->
+        val item = railItems.getOrNull(idx)
+        if (item != null && !item.sealed && !item.locked) vm.select(item.key)
+    }
     val targetMovieId = if (rememberMovies) perCategoryMovieIds[selectedKey] ?: selectedMovie?.id else selectedMovie?.id
     val openMenu: (MovieEntity, Int) -> Unit = { movie, index -> contextMovie = movie; contextMovieId = movie.id; contextMovieIndex = index }
     val onMovieFocus: (MovieEntity) -> Unit = { movie ->
@@ -687,6 +693,7 @@ fun MoviesScreen(
                     focusRowIndex = railFocusRow,
                     onRowFocused = { railFocusRow = null },
                     onRowFocus = { catFocusIndex = it },
+                    onRowFocusPreview = onCategoryFocusPreview,
                     modifier = categoriesModifier
                         .padding(start = margin, top = top, bottom = 24.mpx)
                         .width(colW)
@@ -849,6 +856,7 @@ fun MoviesScreen(
                 focusRowIndex = railFocusRow,
                 onRowFocused = { railFocusRow = null },
                 onRowFocus = { catFocusIndex = it },
+                onRowFocusPreview = onCategoryFocusPreview,
                 sheetHint = stringResource(R.string.common_nav_movies),
                 modifier = categoriesModifier
                     .padding(start = fx(24), top = 24.mpx, bottom = 24.mpx)

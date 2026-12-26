@@ -159,6 +159,26 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
                 GlobalContext.get().get<tv.own.owntv.core.settings.SettingsRepository>().applyStageDefaults()
             }
         }
+        // Custom TV버전06: movies, series and live TV all start on ExoPlayer and hand over to mpv on
+        // failure. Core's shipped default for films/shows is mpv first, and an install may also carry
+        // per-playlist engine overrides — move both to ExoPlayer-first once (the Settings page can
+        // still change it afterwards; this runs a single time per install).
+        appScope.launch {
+            runCatching {
+                val prefs = getSharedPreferences("owntv_tv06_migrations", Context.MODE_PRIVATE)
+                if (!prefs.getBoolean("engine_exo_first_v6", false)) {
+                    val repo = GlobalContext.get().get<tv.own.owntv.core.settings.SettingsRepository>()
+                    repo.setVodEnginePreference(tv.own.owntv.core.player.EnginePreference.EXO_FIRST)
+                    repo.setLiveEnginePreference(tv.own.owntv.core.player.EnginePreference.EXO_FIRST)
+                    val sourceDao = GlobalContext.get().get<tv.own.owntv.core.database.dao.SourceDao>()
+                    sourceDao.getAllOnce().forEach { src ->
+                        if (src.vodEnginePreference != null) sourceDao.updateVodEnginePreference(src.id, null)
+                        if (src.liveEnginePreference != null) sourceDao.updateLiveEnginePreference(src.id, null)
+                    }
+                    prefs.edit().putBoolean("engine_exo_first_v6", true).apply()
+                }
+            }
+        }
         // Sports: core decides from Auto rebuild whether the stored board is due ("on every app start",
         // or older than the chosen hours). It reads one small file and touches no database.
         appScope.launch {

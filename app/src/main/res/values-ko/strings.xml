@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Custom TV버전06: the player bottom bar's tool names match the owner's photo: 음량 · 화면비율. -->
+    <string name="player_tool_volume">음량</string>
+    <string name="player_tool_aspect">화면비율</string>
+</resources>

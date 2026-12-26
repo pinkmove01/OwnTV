@@ -1009,6 +1009,15 @@ class LiveViewModel(
         if (lockedKey != null) previousKey = key else _selected.value = key
     }
 
+    /**
+     * Custom TV버전06: the left rail's 실시간 TV entry opens the whole live list (모든 채널 —
+     * the 실시간TV group), never the last remembered category such as 뉴스. Not saved as a pick,
+     * and it ends a restore that is still waiting.
+     */
+    fun openAllChannels() {
+        show(LiveKey.All)
+    }
+
     private val categoryMemory = LiveCategoryMemory(viewModelScope) { settings.setLastLiveCategory(it.serialize()) }
 
     /** The remembered category, or null while "Remember last category — Live TV" is off. */

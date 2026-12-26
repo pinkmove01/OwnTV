@@ -72,6 +72,8 @@ val appModule = module {
     // Custom TV버전01: the external player chooser — generic video/* chooser with every installed
     // known player (MX Player, VLC, mpv, …) offered explicitly.
     single { tv.own.owntv.player.TvExternalPlayer(androidContext()) }
+    // Custom TV버전06: the one global episode-order choice (oldest first by default).
+    single { tv.own.owntv.features.series.EpisodeOrderStore(androidContext()) }
     // Picture-in-picture when leaving the app: one instance shared by the activity and the shell.
     singleOf(::PictureInPicture)
     // Process-long scope for work that must outlive the screen that started it (a first-run restore).
@@ -140,6 +142,7 @@ val appModule = module {
             sourceDao = get(), seriesRepository = get(), settings = get(), customize = get(),
             player = get(), downloadManager = get(), launcherIntegrationRepository = get(),
             contentOrderDao = get(), customCategoryDao = get(), seriesSortOrderDao = get(),
+            episodeOrder = get(),
             metadata = get(), externalPlayerLauncher = get(), streamUrlResolver = get(),
             subtitleController = get(), skip = get(),
         )

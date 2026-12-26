@@ -96,11 +96,24 @@ enum class RailState {
  */
 data class NowPlayingRail(val logoUrl: String?, val audioMode: Boolean, val playing: Boolean)
 
-/** The rail order: Search first, Sports then the Guide right after Live TV, More last. */
-private val StageRailOrder = listOf(
-    MainSection.SEARCH, MainSection.HOME, MainSection.LIVE_TV, MainSection.SPORTS, MainSection.EPG,
-    MainSection.MOVIES, MainSection.SERIES, MainSection.DOWNLOADS, MainSection.FILES,
-)
+/**
+ * Custom TV버전06: the nine destinations of the left rail, in the owner's order —
+ * 검색 · 홈 · 실시간 TV · 영화 · 드라마 · 예능 · 다운로드 · 파일 · 더보기.
+ *
+ * DRAMA and VARIETY both open the series screen through a category lens (see OwnTVShell);
+ * SPORTS · EPG are no longer rail items.
+ */
+enum class RailTab(val labelRes: Int, val icon: OwnTVIcon) {
+    SEARCH(R.string.common_nav_search, OwnTVIcon.SEARCH),
+    HOME(R.string.common_nav_home, OwnTVIcon.HOME),
+    LIVE_TV(R.string.common_nav_live_tv, OwnTVIcon.LIVE_TV),
+    MOVIES(R.string.common_nav_movies, OwnTVIcon.MOVIES),
+    DRAMA(R.string.rail_tab_drama, OwnTVIcon.SERIES),
+    VARIETY(R.string.rail_tab_variety, OwnTVIcon.SERIES),
+    DOWNLOADS(R.string.common_nav_downloads, OwnTVIcon.DOWNLOADS),
+    FILES(R.string.files_title, OwnTVIcon.FOLDER),
+    MORE(R.string.common_nav_more, OwnTVIcon.TILES),
+}
 
 /** The rail's width with names: Normal 280 · Wide 340 · Extra wide 400; Compact is the 84 capsule. */
 private val NavSize.openWidth get() = when (this) {
@@ -132,24 +145,18 @@ fun StageRail(
     state: RailState,
     size: NavSize,
     length: NavLength,
-    selected: MainSection,
-    visibleSections: Set<MainSection>,
-    onSelect: (MainSection) -> Unit,
-    count: (MainSection) -> Int?,
-    detail: @Composable (MainSection) -> String?,
-    profileName: String,
-    profileLine: String,
-    onSwitchProfile: () -> Unit,
-    onPickAvatar: () -> Unit,
+    selected: RailTab,
+    onSelect: (RailTab) -> Unit,
+    count: (RailTab) -> Int?,
+    detail: @Composable (RailTab) -> String?,
     modifier: Modifier = Modifier,
-    /** The profile's drawn avatar (-1 = none) and its own picture (blank = none). */
-    avatarId: Int = -1,
-    avatarPath: String = "",
     selectedItemFocusRequester: FocusRequester,
     contentFocusRequester: FocusRequester,
     /** A screen's own way in, when it has one (Home returns to the exact control left from). */
     enterContent: (() -> Boolean)? = null,
     onFocused: () -> Unit,
+    /** Custom TV버전06: a rail item just took D-pad focus (the shell previews it after a short debounce). */
+    onItemFocused: (RailTab) -> Unit = {},
     nowPlaying: NowPlayingRail?,
     onNowPlaying: () -> Unit,
 ) {
@@ -160,13 +167,9 @@ fun StageRail(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
     var hasFocus by remember { mutableStateOf(false) }
-    // Search, Settings and More all land on a rail item: Search has its own, Settings lives behind More.
-    val focusSection = when {
-        selected == MainSection.SETTINGS || selected == MainSection.MORE -> MainSection.MORE
-        selected == MainSection.SEARCH || selected in visibleSections -> selected
-        else -> StageRailOrder.firstOrNull { it in visibleSections } ?: MainSection.MORE
-    }
-    val items = StageRailOrder.filter { it == MainSection.SEARCH || it in visibleSections } + MainSection.MORE
+    // Every rail destination is always present, in the owner's fixed order (Custom TV버전06).
+    val focusSection = selected
+    val items = RailTab.entries
 
     // Slide in from the edge (320 ms, or a snap with animations off) when the rail leaves HIDDEN. A rail
     // that opens from the capsule already on screen widens in place instead: sliding it in from off-screen
@@ -281,7 +284,7 @@ fun StageRail(
             horizontalAlignment = if (shown) Alignment.Start else Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.mpx),
         ) {
-            RailBrand(shown, namesAlpha)
+            // Custom TV버전06: the ▶ owntv brand header was removed from the top of the rail.
             if (nowPlaying != null) {
                 RailItem(
                     icon = if (nowPlaying.audioMode) OwnTVIcon.EQ else OwnTVIcon.PLAY,
@@ -296,41 +299,25 @@ fun StageRail(
                 )
                 RailSeparator(shown)
             }
-            items.forEach { section ->
+            items.forEach { tab ->
                 RailItem(
-                    icon = section.stageIcon,
-                    label = stringResource(section.labelRes),
-                    trailing = if (counts) count(section)?.let { NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(it) } else null,
-                    detail = if (details) detail(section) else null,
+                    icon = tab.icon,
+                    label = stringResource(tab.labelRes),
+                    trailing = if (counts) count(tab)?.let { NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(it) } else null,
+                    detail = if (details) detail(tab) else null,
                     open = shown,
                     namesAlpha = namesAlpha,
-                    active = section == selected ||
-                        (section == MainSection.MORE && selected == MainSection.SETTINGS),
-                    onClick = { onSelect(section) },
-                    modifier = if (section == focusSection) Modifier.focusRequester(selectedItemFocusRequester) else Modifier,
+                    active = tab == selected,
+                    onClick = { onSelect(tab) },
+                    onFocus = { onItemFocused(tab) },
+                    modifier = if (tab == focusSection) Modifier.focusRequester(selectedItemFocusRequester) else Modifier,
                 )
             }
-            // Full height: the profile sits at the bottom, after the last separator.
-            if (full) Spacer(Modifier.weight(1f))
-            RailSeparator(shown)
-            RailProfile(shown, namesAlpha, profileName, profileLine.takeIf { counts }, avatarId, avatarPath, onSwitchProfile, onPickAvatar)
+            // Custom TV버전06: the ⚡ OwnTV 사용자 profile row (and its separator) was removed from
+            // the bottom of the rail; the bottom is left blank.
         }
     }
 }
-
-private val MainSection.stageIcon: OwnTVIcon
-    get() = when (this) {
-        MainSection.SEARCH -> OwnTVIcon.SEARCH
-        MainSection.HOME -> OwnTVIcon.HOME
-        MainSection.LIVE_TV -> OwnTVIcon.LIVE_TV
-        MainSection.EPG -> OwnTVIcon.EPG
-        MainSection.SPORTS -> OwnTVIcon.SPORTS
-        MainSection.MOVIES -> OwnTVIcon.MOVIES
-        MainSection.SERIES -> OwnTVIcon.SERIES
-        MainSection.DOWNLOADS -> OwnTVIcon.DOWNLOADS
-        MainSection.FILES -> OwnTVIcon.FOLDER
-        MainSection.MORE, MainSection.SETTINGS -> OwnTVIcon.TILES
-    }
 
 /** `.edge`: 7 × 150 at the screen edge, accent, glowing 22 px at 80% and 60 px at 35%, 90% opaque. */
 @Composable
@@ -395,6 +382,7 @@ private fun RailItem(
     namesAlpha: () -> Float,
     active: Boolean,
     onClick: () -> Unit,
+    onFocus: () -> Unit = {},
     modifier: Modifier = Modifier,
     accentIcon: Boolean = false,
 ) {
@@ -405,7 +393,7 @@ private fun RailItem(
         radius = r,
         // At least 60, not exactly: with a large font size the name and its detail line need more, and a
         // fixed height cut the detail line off (#7.2).
-        modifier = modifier.then(if (open) Modifier.fillMaxWidth().heightIn(min = 58.mpx) else Modifier.size(58.mpx)),
+        modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() }.then(if (open) Modifier.fillMaxWidth().heightIn(min = 58.mpx) else Modifier.size(58.mpx)),
         idle = if (active) Modifier.background(a.accent.copy(alpha = 0.14f), RoundedCornerShape(r)) else Modifier,
         contentAlignment = if (open) Alignment.CenterStart else Alignment.Center,
     ) { focused ->

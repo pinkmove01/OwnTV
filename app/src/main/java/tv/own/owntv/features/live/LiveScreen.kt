@@ -582,6 +582,12 @@ fun LiveScreen(
             }
         }
     }
+    // Custom TV버전06: focus-to-preview — moving D-pad focus onto a category shows it right away
+    // (debounced inside LiveCategories); a sealed/locked category still waits for OK (PIN).
+    val onCategoryFocusPreview: (Int) -> Unit = { idx ->
+        val item = railItems.getOrNull(idx)
+        if (item != null && !item.sealed && !item.locked) vm.select(item.key)
+    }
 
     // Manual panel widths (Settings → Layout → Panel widths), mapped onto Stage: Category = the sheet
     // (Stage) or the column (Separate), List and Preview split the rest; Preview 0% = full-width list.
@@ -646,6 +652,7 @@ fun LiveScreen(
                 focusRowIndex = railFocusRow,
                 onRowFocused = { railFocusRow = null },
                 onRowFocus = { catFocusIndex = it },
+                onRowFocusPreview = onCategoryFocusPreview,
                 searchQuery = categoryQuery,
                 onSearchQueryChange = vm::setCategoryQuery,
                 modifier = categoriesModifier
@@ -934,6 +941,7 @@ fun LiveScreen(
                 focusRowIndex = railFocusRow,
                 onRowFocused = { railFocusRow = null },
                 onRowFocus = { catFocusIndex = it },
+                onRowFocusPreview = onCategoryFocusPreview,
                 searchQuery = categoryQuery,
                 onSearchQueryChange = vm::setCategoryQuery,
                 modifier = categoriesModifier

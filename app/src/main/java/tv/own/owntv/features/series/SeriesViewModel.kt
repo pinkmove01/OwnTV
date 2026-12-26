@@ -91,6 +91,36 @@ import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.parseLiveKey
 import tv.own.owntv.core.live.serialize
 
+/**
+ * Custom TV버전06: the left rail's 드라마 / 예능 entries both open the series screen, narrowed to
+ * the provider categories that name a drama or a variety show. ALL is the ordinary series screen.
+ */
+enum class SeriesLens { ALL, DRAMA, VARIETY }
+
+/** Category-name keywords that sort a provider's series folders into 드라마 / 예능. */
+private val DRAMA_LENS_KEYWORDS = listOf("드라마", "drama", "ドラマ", "미드", "일드", "중드", "사극", "시트콤")
+private val VARIETY_LENS_KEYWORDS = listOf("예능", "버라이어티", "variety", "연예", "코미디", "개그", "토크")
+
+/** Whether a series category title belongs to [lens] (ALL matches everything). */
+fun seriesLensMatches(title: String, lens: SeriesLens): Boolean {
+    val t = title.lowercase()
+    return when (lens) {
+        SeriesLens.ALL -> true
+        SeriesLens.DRAMA -> DRAMA_LENS_KEYWORDS.any { t.contains(it) }
+        SeriesLens.VARIETY -> VARIETY_LENS_KEYWORDS.any { t.contains(it) }
+    }
+}
+
+/** The category ids a lens covers; null when the lens is ALL (or matches nothing, so nothing hides). */
+fun seriesLensCategoryIds(items: List<LiveRailItem>, lens: SeriesLens): Set<Long>? {
+    if (lens == SeriesLens.ALL) return null
+    val ids = items.mapNotNull { item ->
+        val id = (item.key as? LiveKey.Folder)?.id ?: return@mapNotNull null
+        if (seriesLensMatches(item.title.orEmpty(), lens)) id else null
+    }.toSet()
+    return ids.ifEmpty { null }
+}
+
 class SeriesViewModel(
     private val seriesDao: SeriesDao,
     /** Lets the browse screen tell core's drain which category to fill first. */
@@ -111,6 +141,8 @@ class SeriesViewModel(
     private val contentOrderDao: ContentOrderDao,
     private val customCategoryDao: CustomCategoryDao,
     private val seriesSortOrderDao: SeriesSortOrderDao,
+    /** Custom TV버전06: the one global episode-order choice (default oldest first). */
+    private val episodeOrder: EpisodeOrderStore,
     private val metadata: tv.own.owntv.core.metadata.MetadataRepository,
     private val externalPlayerLauncher: tv.own.owntv.player.TvExternalPlayer,
     private val streamUrlResolver: tv.own.owntv.core.stalker.StreamUrlResolver,
@@ -276,6 +308,30 @@ class SeriesViewModel(
 
     private val _selected = MutableStateFlow<LiveKey>(LiveKey.All)
     val selectedKey: StateFlow<LiveKey> = _selected.asStateFlow()
+
+    /** Custom TV버전06: the rail's 드라마 / 예능 lens (ALL for the ordinary series screen). */
+    private val _lens = MutableStateFlow(SeriesLens.ALL)
+    val lens: StateFlow<SeriesLens> = _lens.asStateFlow()
+
+    /**
+     * Custom TV버전06: the rail picked 드라마 or 예능. Shows that lens's whole list (LiveKey.All
+     * inside the lens); picking the same entry again returns to its "all" row. Not saved as a
+     * remembered category.
+     */
+    fun setLens(value: SeriesLens) {
+        if (_lens.value != value) {
+            _lens.value = value
+            categoryMemory.placed()
+            _selected.value = LiveKey.All
+            catalogPriority.clear()
+        } else if (_selected.value != LiveKey.All) {
+            categoryMemory.placed()
+            _selected.value = LiveKey.All
+        }
+    }
+
+    /** Clear the lens (ordinary series browsing from Search / Home). */
+    fun clearLens() { if (_lens.value != SeriesLens.ALL) _lens.value = SeriesLens.ALL }
 
     // A playlist switch can leave a category of the previous playlist selected. The rail no longer lists
     // it, so the heading fell back to the rail's first row while the titles kept coming from that old
@@ -511,7 +567,8 @@ class SeriesViewModel(
         }
     }
 
-    val railItems: StateFlow<List<LiveRailItem>> = ctx
+    /** Every category of the series section, before the 드라마 / 예능 lens narrows it. */
+    val allRailItems: StateFlow<List<LiveRailItem>> = ctx
         .flatMapLatest { c ->
             if (c.profileId < 0) flowOf(defaultRail)
             else combine(
@@ -545,6 +602,17 @@ class SeriesViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
 
+    /**
+     * Custom TV버전06: the category rail the screens show. With the 드라마 / 예능 lens on, only the
+     * provider folders whose names say drama / variety stay (the fixed rows — 즐겨찾기 · 시청 기록 ·
+     * 모든 시리즈 — remain at the top). A lens that matches no folder falls back to the full rail.
+     */
+    val railItems: StateFlow<List<LiveRailItem>> = combine(allRailItems, _lens) { items, lens ->
+        if (lens == SeriesLens.ALL) return@combine items
+        val ids = seriesLensCategoryIds(items, lens) ?: return@combine items
+        items.filter { it.key !is LiveKey.Folder || (it.key as LiveKey.Folder).id in ids }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
+
     val series: Flow<PagingData<SeriesEntity>> = combine(
         _selected, ctx, _search.map { it.trim() }.debounce(300).distinctUntilChanged(), sortMode, _listRefresh,
     ) { key, c, query, sort, _ -> Args(key, c, query, sort) }
@@ -552,7 +620,11 @@ class SeriesViewModel(
         // Rebuild the pager when a folder gains/loses manual order: the fast-path plain
         // PagingSource doesn't observe content_order, so the switch must recreate it.
         .combine(orderedContexts) { p, _ -> p }
-        .flatMapLatest { (args, cs) ->
+        // The 드라마 / 예능 lens narrows what the pager lists, and a category change re-filters.
+        .combine(_lens) { p, lens -> p to lens }
+        .combine(allRailItems) { (p, lens), items -> Triple(p.first to p.second, lens, seriesLensCategoryIds(items, lens)) }
+        .flatMapLatest { (argsAndCs, lens, lensIds) ->
+            val (args, cs) = argsAndCs
             // Hidden items/categories are filtered on each fresh PagingData inside the pager chain —
             // a customization change re-creates the pager (same pattern as Live TV).
             Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, initialLoadSize = 90, maxSize = 300)) {
@@ -560,9 +632,11 @@ class SeriesViewModel(
             }.flow.map { paging ->
                 val cust = cs.cust
                 val movedFrom = cust.movedFromOrigin
-                if (cust.hiddenItems.isEmpty() && cust.itemNames.isEmpty() && cs.hiddenCats.isEmpty() && movedFrom.isEmpty() && cust.sealedCategories.isEmpty()) paging
+                val lensActive = lensIds != null && lens != SeriesLens.ALL
+                if (!lensActive && cust.hiddenItems.isEmpty() && cust.itemNames.isEmpty() && cs.hiddenCats.isEmpty() && movedFrom.isEmpty() && cust.sealedCategories.isEmpty()) paging
                 else paging.filter { s ->
-                    CustomizeKeys.series(s) !in cust.hiddenItems && !cust.seals(args.key) && !cust.sealsItemIn(s.categoryId) &&
+                    (!lensActive || (s.categoryId != null && s.categoryId in lensIds!!)) &&
+                        CustomizeKeys.series(s) !in cust.hiddenItems && !cust.seals(args.key) && !cust.sealsItemIn(s.categoryId) &&
                         (s.categoryId == null || s.categoryId !in cs.hiddenCats) &&
                         // Moved-out items leave ONLY their origin folder (they stay in All/search).
                         (movedFrom[CustomizeKeys.series(s)]?.let { origin ->
@@ -664,9 +738,9 @@ class SeriesViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** "Hide watched" toggle for the episode list (off by default). */
-    private val _hideWatched = MutableStateFlow(false)
-    val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
-    fun setHideWatched(value: Boolean) { _hideWatched.value = value }
+    // Custom TV버전06: hide-watched rides the global EpisodeOrderStore (phone 버전22 store).
+    val hideWatched: StateFlow<Boolean> = episodeOrder.hideWatched
+    fun setHideWatched(value: Boolean) { episodeOrder.setHideWatched(value) }
 
     /** ≥95% of duration watched = completed (mirrors LauncherRecommendationPlanner.isCompleted). */
     private fun isEpisodeCompleted(p: PlaybackProgressEntity): Boolean =
@@ -794,23 +868,16 @@ class SeriesViewModel(
         companion object { val DEFAULT = SeriesOrder() }
     }
 
-    val seriesOrder: StateFlow<SeriesOrder> = combine(ctx, _openedSeries) { c, s -> c.profileId to s }
-        .flatMapLatest { (profileId, show) ->
-            if (show == null || profileId < 0) flowOf(SeriesOrder.DEFAULT)
-            else seriesSortOrderDao.observe(profileId, show.id).map { row ->
-                if (row == null) SeriesOrder.DEFAULT
-                else SeriesOrder(row.seasonsDescending, row.episodesDescending)
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SeriesOrder.DEFAULT)
+    // Custom TV버전06: the order is ONE global choice (the phone's 버전22 EpisodeOrderStore), not a
+    // per-series database row — any stored per-series descending row from an earlier build is
+    // ignored, so every show opens oldest first (1화 → latest) by default.
+    val seriesOrder: StateFlow<SeriesOrder> =
+        combine(episodeOrder.seasonsDescending, episodeOrder.episodesDescending) { s, e -> SeriesOrder(s, e) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SeriesOrder.DEFAULT)
 
-    /** Applied immediately from the popup; writes one upserted row for the open series. */
+    /** Applied immediately from the popup; writes the global choice for every series. */
     fun setSeriesOrder(seasonsDescending: Boolean, episodesDescending: Boolean) {
-        val show = _openedSeries.value ?: return
-        viewModelScope.launch {
-            val pid = currentProfileId() ?: return@launch
-            seriesSortOrderDao.setOrder(pid, show.id, seasonsDescending, episodesDescending)
-        }
+        episodeOrder.setOrder(seasonsDescending, episodesDescending)
     }
 
     fun selectSeason(season: Int) { _selectedSeason.value = season }
@@ -965,6 +1032,32 @@ class SeriesViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsRepository.ResumeMode.ASK)
 
     /** Saved resume position for [episode] (0 when none) — used by the screen to decide the prompt. */
+    /**
+     * Custom TV버전06: every episode of [seriesId] in watching order (oldest first) — what the
+     * player's left side list shows while an episode plays, whether or not the series page was
+     * opened first.
+     */
+    suspend fun sideEpisodes(seriesId: Long): List<EpisodeEntity> =
+        runCatching { seriesDao.episodesBySeriesOnce(seriesId) }.getOrDefault(emptyList())
+            .sortedWith(tv.own.owntv.core.content.EpisodeOrder.episodes)
+
+    /**
+     * Custom TV버전06: plays an episode picked from the player's left side list. Uses the playing
+     * show's run (the season of that episode as the queue, oldest first) and resumes from the
+     * episode's saved position when there is one.
+     */
+    fun playSideEpisode(episodeId: Long) {
+        viewModelScope.launch {
+            val show = _playingSeries.value ?: _openedSeries.value ?: return@launch
+            val all = runCatching { seriesDao.episodesBySeriesOnce(show.id) }.getOrDefault(emptyList())
+            val ordered = all.sortedWith(tv.own.owntv.core.content.EpisodeOrder.episodes)
+            val ep = ordered.firstOrNull { it.id == episodeId }
+                ?: seriesDao.getEpisodeById(episodeId) ?: return@launch
+            val seasonEps = ordered.filter { it.seasonNumber == ep.seasonNumber }.sortedBy { it.episodeNumber }
+            playEpisodeQueue(show, seasonEps.ifEmpty { listOf(ep) }, ep, savedPositionMs(ep))
+        }
+    }
+
     suspend fun savedPositionMs(episode: EpisodeEntity): Long =
         currentProfileId()?.let { progressDao.get(it, MediaType.EPISODE, episode.id)?.positionMs ?: 0 } ?: 0
 

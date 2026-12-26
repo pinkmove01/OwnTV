@@ -9,7 +9,8 @@ import java.io.File
 
 /**
  * Custom TV버전01: the fine-grained subtitle tuning the pinned core has no keys for — a vertical
- * position offset (0–40 % of the picture's height) and a user-picked `.ttf` / `.otf` font copied
+ * position offset (0–50 % of the picture's height, Custom TV버전06 raised from 40 so the subtitle
+ * sheet's slider reaches just above the middle like the phone) and a user-picked `.ttf` / `.otf` font copied
  * into the app's files dir.
  *
  * The fine subtitle SIZE slider needs no store here: it writes core's own per-engine scale
@@ -117,7 +118,7 @@ class SubtitleTuningStore private constructor(context: Context) {
 
         /** Vertical offset slider range, in percent of the picture's height. */
         const val MIN_BOTTOM_PERCENT = 0
-        const val MAX_BOTTOM_PERCENT = 40
+        const val MAX_BOTTOM_PERCENT = 50
         const val DEFAULT_BOTTOM_PERCENT = 0
         const val BOTTOM_STEP_PERCENT = 2
 
